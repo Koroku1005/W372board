@@ -48,7 +48,8 @@
   #nameGrid { margin:10px 0; }
   #nameGrid h3 { font-size:.86rem; margin:8px 0 4px; }
   #nameGrid .g { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 8px; }
-  #nameGrid input { height:40px; }
+  #nameGrid input[data-c] { height:40px; }
+  #nameGrid .check { min-height:40px; }
   [hidden] { display:none !important; }
   .check { display:flex; gap:8px; align-items:center; font-size:.86rem; color:var(--ink); }
   summary { font-weight:700; }
@@ -76,6 +77,7 @@
   <section>
     <div class="bar"><h2>2. 確認與調整</h2><select id="month" style="width:9em" aria-label="月份"></select></div>
     <div id="stale"></div>
+    <div id="redoMsg" role="status" class="muted"></div>
     <div id="list"></div>
   </section>
 
@@ -95,13 +97,15 @@
   </section>
 
   <section>
-    <details id="nameBox"><summary>人名名單</summary><div>
-      <p class="muted">只有人員異動時才要更新。名單會先在這台裝置加密，GitHub 上只有亂碼。</p>
+    <details id="nameBox"><summary>人員名單</summary><div>
+      <p class="muted" style="margin-bottom:8px">勾「不加班」的人照常上班，但不會被排加班或調班。勾選馬上生效，只存在這台裝置，不會公佈。</p>
+      <p class="muted">人名只有異動時才要更新，會先在這台裝置加密，GitHub 上只有亂碼。</p>
       <div id="nameOpen" hidden>
         <label>已有公佈的名單，輸入目前的密碼載入<input id="oldPw" type="password" autocapitalize="off" spellcheck="false" /></label>
         <button id="loadNames" style="margin:8px 0">載入名單</button>
       </div>
       <div id="nameGrid"></div>
+      <div id="noMsg" role="status" class="warn" hidden></div>
       <label>給同仁的密碼（至少 4 個字，不分大小寫）<input id="newPw" autocapitalize="off" autocomplete="off" spellcheck="false" /></label>
       <button id="genPw" style="margin:8px 0">幫我產生密碼</button>
       <ol>
@@ -228,6 +232,7 @@ function render() {
       ${Core.coversOf(e).map(c => `<div class="muted">${who(c.who)} ${c.part === 'move' ? '' : '加 '}${Core.coverLabel(events, e, c)}</div>`).join('')}
       ${restHint(e, i)}
       ${w.map(t => `<div class="warn">${t}</div>`).join('')}
+      ${w.length && e.date >= today() ? '<div class="alts"><button data-act="redo">重新自動排</button></div>' : ''}
     </div>`;
   }).join('') : '<p class="muted">這個月還沒有請假或缺員。</p>';
 
@@ -264,6 +269,17 @@ async function copy(text, btn, out = $('out')) {
   if (user) for (const [id, f] of [['gh', 'data'], ['ghNames', 'names']]) $(id).href = `https://github.com/${user}/${repo}/edit/main/${f}.json`;
 }
 $('post').onchange = fillCodes;
+// 勾選「不加班」：從今天起不排加班
+function setNoOT(box) {
+  const c = box.dataset.no;
+  opt.noOT = (opt.noOT || []).filter(x => x.who !== c);
+  if (box.checked) opt.noOT.push({ who: c, from: today(), to: '' });
+  store.set('opt', opt); render();
+  const hit = box.checked ? events.filter(e => e.date >= today() && Core.coversOf(e).some(x => x.who === c)) : [];
+  const m = $('noMsg'); m.hidden = !hit.length;
+  m.textContent = hit.length ? `${c} 已經被排了 ${hit.length} 筆（${hit.map(e => md(e.date)).join('、')}），請到上方清單按「重新自動排」。` : '';
+  box.closest('.g').after(m);
+}
 $('statPost').onchange = render;
 $('month').onchange = e => { month = e.target.value; render(); };
 $('from').onchange = () => { if (!$('to').value || $('to').value < $('from').value) $('to').value = $('from').value; };
@@ -290,6 +306,13 @@ $('list').addEventListener('change', ev => {
   render();
 });
 $('list').addEventListener('click', ev => {
+  if (ev.target.dataset.act === 'redo') {
+    const i = +ev.target.closest('.ev').dataset.i, e = events[i];
+    const res = Core.autoFill(events.filter((x, j) => j !== i), e.off, e.date, e.date, opt, today(), e.vacant);
+    events = res.events; $('noMsg').hidden = true; save();
+    $('redoMsg').textContent = `已重排 ${md(e.date)} ${e.off}` + (res.changed.length ? `，連帶調整 ${res.changed.map(x => `${md(x.date)} ${x.off}`).join('、')}` : '') + '。';
+    return;
+  }
   if (ev.target.dataset.act === 'alt') {
     const e = events[+ev.target.closest('.ev').dataset.i];
     delete e.front; delete e.back; delete e.move; delete e.mode; e.cover = ev.target.dataset.c;
@@ -314,8 +337,9 @@ $('handover').checked = opt.handover; $('handover').onchange = () => { opt.hando
 
 // ---------- 人名 ----------
 function drawNames() {
+  $('nameBox').firstElementChild.after($('noMsg')); $('noMsg').hidden = true;    // 重畫前先移出，避免被清掉
   $('nameGrid').innerHTML = Object.keys(Core.POSTS).map(p => `<h3>${p}</h3><div class="g">` + Core.CODES.filter(c => Core.parse(c).post === p)
-    .map(c => `<label>${c}<input data-c="${c}" maxlength="20" autocomplete="off" value="${esc(names[c] || '')}" /></label>`).join('') + '</div>').join('');
+    .map(c => `<div><label>${c}<input data-c="${c}" maxlength="20" autocomplete="off" value="${esc(names[c] || '')}" /></label><label class="check"><input type="checkbox" data-no="${c}"${(opt.noOT || []).some(x => x.who === c) ? ' checked' : ''} />不加班</label></div>`).join('') + '</div>').join('');
 }
 function saveNames() {
   store.set('names', names);
@@ -323,12 +347,14 @@ function saveNames() {
   render();
 }
 $('nameGrid').addEventListener('change', ev => {
+  if (ev.target.dataset.no) return setNoOT(ev.target);
   const c = ev.target.dataset.c, v = ev.target.value.trim();
   if (v) names[c] = v; else delete names[c];
   saveNames();
 });
 // 可從 Excel 貼「代號 人名」兩欄，或只貼一欄人名依序往下填
 $('nameGrid').addEventListener('paste', ev => {
+  if (!ev.target.dataset.c) return;
   const lines = ev.clipboardData.getData('text').split(/\r?\n/).map(t => t.trim()).filter(Boolean);
   if (lines.length < 2) return;
   ev.preventDefault();

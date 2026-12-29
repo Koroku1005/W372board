@@ -106,7 +106,9 @@
   }
 
   // ---------- 規則檢查 ----------
-  const DEFAULTS = { minRest: 8, handover: false, maxRun: 6, monthCap: 46 };
+  const DEFAULTS = { minRest: 8, handover: false, maxRun: 6, monthCap: 46, noOT: [] };
+  // 不加班名單 noOT：[{ who, from, to }]，to 空白 = 一直有效
+  const noOvertime = (opt, who, day) => { const s = toStr(day); return (opt.noOT || []).some(x => x.who === who && x.from <= s && (!x.to || s <= x.to)); };
   const MAX_SHIFT = 720;   // 一次上班最長 12 小時（交接另計）
 
   // 前一班 / 後一班（回傳日期與班別）
@@ -171,6 +173,7 @@
       if (part !== 'back' || linkedDay(events, who, day, shift, part) === null) return { hard: true, issues: ['當天請假或缺員'] };
       issues.push('當天請假或缺員');
     }
+    if (noOvertime(opt, who, day)) issues.push('不加班');
     if (part === 'move' && !onDuty(events, who, day, '早')) return { hard: true, issues: ['當天不是上早班'] };
     // 調班的人原本的早班要先拿掉
     const others = timeline(part === 'move' ? events.concat({ date: toStr(day), off: who }) : events, who, day, opt);
