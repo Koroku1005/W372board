@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="robots" content="noindex" />
+<meta name="theme-color" content="#5d4037" />
+<link rel="icon" href="favicon.png" />
+<title>排班頁</title>
+<script src="core.js"></script>
+<script src="names.js"></script>
+<style>
+  :root { --bg:#f3eee4; --card:#fffdf8; --ink:#2c2416; --muted:#7a6e5b; --line:#e4d9c5; --bar:#5d4037; --red:#c62828; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; background:var(--bg); color:var(--ink); padding:12px 10px calc(24px + env(safe-area-inset-bottom,0px)); line-height:1.5; }
+  .wrap { max-width:720px; margin:0 auto; display:grid; gap:12px; }
+  .wrap > * { min-width:0; }
+  header { display:flex; justify-content:space-between; align-items:baseline; }
+  h1 { font-size:1.15rem; color:#4e342e; }
+  h2 { font-size:1rem; margin-bottom:8px; }
+  a { color:#6d4c41; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  label { font-size:.78rem; color:var(--muted); display:block; min-width:0; }
+  select,input,button { font:inherit; font-size:16px; height:44px; border-radius:8px; border:1px solid #d7cbb6; background:#fff; color:var(--ink); padding:0 8px; width:100%; min-width:0; }
+  input[type=checkbox] { width:20px; height:20px; }
+  button { background:#efe6d4; border:none; font-weight:700; color:#4e342e; }
+  button.main { background:var(--bar); color:#fff; }
+  .row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:8px; }
+  .muted { color:var(--muted); font-size:.8rem; }
+  .bar { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .ev { border-top:1px solid var(--line); padding:10px 0; }
+  .ev .top { display:flex; justify-content:space-between; align-items:center; font-weight:700; margin-bottom:6px; }
+  .ev .top button { width:auto; height:36px; font-size:.85rem; padding:0 12px; }
+  .ev .pick { display:grid; grid-template-columns:7em minmax(0,1fr); gap:6px; }
+  .ev .pick.split { grid-template-columns:7em minmax(0,1fr) minmax(0,1fr); }
+  .warn { color:var(--red); font-size:.82rem; margin-top:4px; font-weight:700; }
+  .alts { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .alts button { width:auto; height:40px; font-size:.86rem; padding:0 12px; }
+  .banner { background:#fdecea; color:var(--red); border-radius:8px; padding:8px 10px; font-size:.86rem; margin-bottom:8px; }
+  #msg { font-size:.88rem; margin-top:8px; }
+  table { width:100%; border-collapse:collapse; font-size:.88rem; }
+  th,td { text-align:right; padding:5px 4px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  th:first-child,td:first-child { text-align:left; }
+  textarea { width:100%; height:110px; font:12px/1.5 ui-monospace,Menlo,Consolas,monospace; border:1px solid #d7cbb6; border-radius:8px; padding:8px; margin-top:8px; }
+  ol { padding-left:1.3em; font-size:.88rem; margin-bottom:10px; }
+  .btns { display:grid; gap:8px; }
+  .btns a { display:flex; align-items:center; justify-content:center; height:44px; border-radius:8px; background:#efe6d4; font-weight:700; text-decoration:none; }
+  #nameGrid { margin:10px 0; }
+  #nameGrid h3 { font-size:.86rem; margin:8px 0 4px; }
+  #nameGrid .g { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 8px; }
+  #nameGrid input { height:40px; }
+  [hidden] { display:none !important; }
+  .check { display:flex; gap:8px; align-items:center; font-size:.86rem; color:var(--ink); }
+  summary { font-weight:700; }
+  details > div { margin-top:10px; }
+  @media (max-width:420px) { .ev .pick.split { grid-template-columns:1fr 1fr; } .ev .pick.split select:first-child { grid-column:1/-1; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1>排班頁</h1><a href="./">看公佈欄</a></header>
+
+  <section>
+    <h2>1. 登記請假或缺員</h2>
+    <label style="margin-bottom:8px">原因<select id="kind"><option value="">請假</option><option value="vacant">缺員（這個位置暫時沒有人）</option></select></label>
+    <div class="row">
+      <label>崗位<select id="post"></select></label>
+      <label>代號<select id="code"></select></label>
+      <label>第一天<input type="date" id="from" /></label>
+      <label>最後一天<input type="date" id="to" /></label>
+    </div>
+    <button class="main" id="add">登記並自動排加班</button>
+    <div id="msg" role="status"></div>
+  </section>
+
+  <section>
+    <div class="bar"><h2>2. 確認與調整</h2><select id="month" style="width:9em" aria-label="月份"></select></div>
+    <div id="stale"></div>
+    <div id="list"></div>
+  </section>
+
+  <section>
+    <h2>3. 公佈</h2>
+    <div id="pubState" class="banner" hidden></div>
+    <ol>
+      <li>按「複製公佈資料」</li>
+      <li>開啟 GitHub，全選舊內容後貼上，按 Commit changes</li>
+      <li>約 1–2 分鐘後，公佈欄就會更新</li>
+    </ol>
+    <div class="btns">
+      <button class="main" id="copyJson">複製公佈資料</button>
+      <a id="gh" href="https://github.com/" target="_blank" rel="noopener">開啟 GitHub 的 data.json</a>
+    </div>
+    <textarea id="out" readonly aria-label="複製內容"></textarea>
+  </section>
+
+  <section>
+    <details id="nameBox"><summary>人名名單</summary><div>
+      <p class="muted">只有人員異動時才要更新。名單會先在這台裝置加密，GitHub 上只有亂碼。</p>
+      <div id="nameOpen" hidden>
+        <label>已有公佈的名單，輸入目前的密碼載入<input id="oldPw" type="password" autocapitalize="off" spellcheck="false" /></label>
+        <button id="loadNames" style="margin:8px 0">載入名單</button>
+      </div>
+      <div id="nameGrid"></div>
+      <label>給同仁的密碼（至少 4 個字，不分大小寫）<input id="newPw" autocapitalize="off" autocomplete="off" spellcheck="false" /></label>
+      <button id="genPw" style="margin:8px 0">幫我產生密碼</button>
+      <ol>
+        <li>填好人名和密碼，按「複製加密名單」</li>
+        <li>開啟 GitHub，全選舊內容後貼上，按 Commit changes</li>
+        <li>把密碼告訴同仁</li>
+      </ol>
+      <div class="btns">
+        <button class="main" id="copyNames">複製加密名單</button>
+        <a id="ghNames" href="https://github.com/" target="_blank" rel="noopener">開啟 GitHub 的 names.json</a>
+      </div>
+      <div id="nameMsg" role="status" class="muted" style="margin-top:8px"></div>
+      <textarea id="nameOut" readonly aria-label="加密名單" hidden></textarea>
+    </div></details>
+  </section>
+
+  <section>
+    <details><summary>加班時數</summary><div>
+      <label>崗位<select id="statPost"></select></label>
+      <table><thead><tr><th>代號</th><th id="statMon"></th><th>近 90 天</th></tr></thead><tbody id="stat"></tbody></table>
+      <p class="muted">只計算這裡排的代班，不含其他加班。近 90 天從所選月份的月底往回算。</p>
+    </div></details>
+  </section>
+
+  <section>
+    <details><summary>規則設定</summary><div>
+      <div class="row">
+        <label>最短休息（小時）<input type="number" id="minRest" min="0" max="24" step="0.5" /></label>
+        <label>歸屬日最多連續（天）<input type="number" id="maxRun" min="1" max="20" /></label>
+        <label>每月加班上限（小時）<input type="number" id="monthCap" min="0" max="138" /></label>
+      </div>
+      <label class="check"><input type="checkbox" id="handover" />休息間隔要扣掉交接 10 分鐘</label>
+      <p class="muted" style="margin:8px 0">設定和草稿只存在這台裝置。改設定不會動已排好的人，只會更新警告。</p>
+      <button id="discard">放棄草稿，重新載入已公佈的版本</button>
+    </div></details>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const WEEK = '日一二三四五六';
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem('shift:' + k)); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem('shift:' + k, JSON.stringify(v)); } catch (e) {} },
+  del(k) { try { localStorage.removeItem('shift:' + k); } catch (e) {} }
+};
+let opt = { ...Core.DEFAULTS, ...(store.get('opt') || {}) };
+let events = [], published = null, base = '', month;
+let names = Names.clean(store.get('names')), nameFile = null;
+const esc = t => t.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const who = c => names[c] ? `${c} ${esc(names[c])}` : c;
+const cmp = evs => JSON.stringify(Core.normalize({ events: evs }).events);
+const dirty = () => !published || cmp(events) !== cmp(published.events);
+const md = s => `${+s.slice(5, 7)}/${+s.slice(8)}（${WEEK[new Date(s + 'T00:00:00').getDay()]}）`;
+const today = () => { const n = new Date(); return Core.ymd(n.getFullYear(), n.getMonth() + 1, n.getDate()); };
+
+function save() {
+  events = Core.normalize({ events }).events;
+  if (dirty()) store.set('draft', { base, events }); else store.del('draft');
+  render();
+}
+function fillPosts() {
+  for (const id of ['post', 'statPost']) $(id).innerHTML = Object.keys(Core.POSTS).map(p => `<option>${p}</option>`).join('');
+  fillCodes();
+}
+function fillCodes() {
+  $('code').innerHTML = Core.CODES.filter(c => Core.parse(c).post === $('post').value).map(c => `<option value="${c}">${who(c)}</option>`).join('');
+}
+function fillMonths() {
+  const set = new Set(events.map(e => e.date.slice(0, 7)));
+  const [y, m] = today().split('-').map(Number);
+  for (let i = -1; i < 6; i++) { const d = new Date(Date.UTC(y, m - 1 + i, 1)); set.add(d.toISOString().slice(0, 7)); }
+  set.add(month);
+  $('month').innerHTML = [...set].sort().map(v => `<option value="${v}"${v === month ? ' selected' : ''}>${+v.slice(0, 4)}年${+v.slice(5)}月</option>`).join('');
+}
+
+// 候選名單：同代號 → 同崗位 → 其他崗位；符合規則的排前面
+function candidates(i, part) {
+  const e = events[i], off = Core.parse(e.off), day = Core.toDay(e.date), shift = Core.shiftOfEvent(e);
+  const key = Core.KEY[part];
+  const ctx = events.map((x, j) => { if (j !== i) return x; const y = { ...x }; delete y[key]; if (part === 'move') delete y.back; return y; });
+  const groups = [[], [], []];
+  for (const c of Core.CODES) {
+    if (c === e.off) continue;
+    const p = Core.parse(c), r = Core.check(ctx, c, day, shift, part, opt);
+    const g = p.post === off.post ? (p.no === off.no ? 0 : 1) : 2;
+    if (r.hard && c !== e[key]) continue;
+    groups[g].push({ c, issues: r.issues });
+  }
+  return `<option value="">未補</option>` + groups.map((g, k) => {
+    g.sort((a, b) => a.issues.length - b.issues.length);
+    return g.length ? `<optgroup label="${['同代號', '同崗位', '其他崗位'][k]}">` + g.map(({ c, issues }) =>
+      `<option value="${c}"${c === e[key] ? ' selected' : ''}>${who(c)}${issues.length ? '（' + issues.join('、') + '）' : ''}</option>`).join('') + '</optgroup>' : '';
+  }).join('');
+}
+
+// 沒排到休假班整班時：說明原因，並列出同崗位可以上整班的休假人員，點一下就換
+function restHint(e, i) {
+  if (e.cover || e.date < today()) return '';
+  const day = Core.toDay(e.date), shift = Core.shiftOfEvent(e), team = Core.teamOn('休', day), off = Core.parse(e.off);
+  const ctx = events.map((x, j) => j === i ? { date: e.date, off: e.off } : x);
+  const own = Core.same(e.off, team), r = Core.check(ctx, own, day, shift, 'full', opt);
+  const ok = Core.CODES.filter(c => { const p = Core.parse(c); if (p.team !== team || p.post !== off.post) return false;
+    const q = Core.check(ctx, c, day, shift, 'full', opt); return !q.hard && !q.issues.length; }).sort((a, b) => (b === own) - (a === own));
+  return `<div class="muted">休假的 ${who(own)}：${r.issues.length ? r.issues.join('、') : '可以上整班，但會讓前後幾天補不滿'}</div>`
+    + (ok.length ? `<div class="alts">${ok.map(c => `<button data-act="alt" data-c="${c}">改由 ${who(c)} 上整班</button>`).join('')}</div>` : '');
+}
+
+function render() {
+  fillMonths();
+  const rows = events.map((e, i) => [e, i]).filter(([e]) => e.date.startsWith(month));
+  $('list').innerHTML = rows.length ? rows.map(([e, i]) => {
+    const night = Core.shiftOfEvent(e) === '晚', two = night ? 'move' : 'split';
+    const split = e.mode ? e.mode !== 'full' : !!(e.front || e.back || e.move), P = night ? ['move', 'late'] : ['front', 'back'], T = night ? ['調班 未選', '補早班 未選'] : ['前4 未補', '後4 未補'];
+    const w = Core.auditEvent(events, e, opt);
+    if (!Core.isFilled(e)) w.unshift('還沒補滿');
+    return `<div class="ev" data-i="${i}">
+      <div class="top"><span>${md(e.date)} ${Core.shiftName(Core.shiftOfEvent(e))}　${who(e.off)} ${e.vacant ? '缺員' : '請假'}</span><button data-act="del">刪除</button></div>
+      <div class="pick${split ? ' split' : ''}">
+        <select data-act="mode" aria-label="補班方式"><option value="full">整班</option><option value="${two}"${split ? ' selected' : ''}>${night ? '調班（02調01）' : '前4後4'}</option></select>
+        ${split ? P.map((k, n) => `<select data-act="${Core.KEY[k]}" aria-label="${T[n]}">${candidates(i, k).replace('未補', T[n])}</select>`).join('')
+                : `<select data-act="cover" aria-label="代班人">${candidates(i, 'full')}</select>`}
+      </div>
+      ${Core.coversOf(e).map(c => `<div class="muted">${who(c.who)} ${c.part === 'move' ? '' : '加 '}${Core.coverLabel(events, e, c)}</div>`).join('')}
+      ${restHint(e, i)}
+      ${w.map(t => `<div class="warn">${t}</div>`).join('')}
+    </div>`;
+  }).join('') : '<p class="muted">這個月還沒有請假或缺員。</p>';
+
+  // 其他月份也有問題時要看得到
+  const bad = [...new Set(events.filter(e => e.date >= today() && !e.date.startsWith(month) && (!Core.isFilled(e) || Core.auditEvent(events, e, opt).length)).map(e => e.date.slice(0, 7)))];
+  $('stale').innerHTML = bad.length ? `<div class="banner">其他月份也有要處理的：${bad.map(m => `${+m.slice(5)}月`).join('、')}</div>` : '';
+
+  const conflict = published && store.get('draft') && base !== published.updated;
+  $('pubState').hidden = !dirty() && published;
+  $('pubState').textContent = !published ? '讀不到目前公佈的資料，先不要公佈，以免蓋掉別的內容。'
+    : conflict ? '你開始這份草稿後，公佈欄已經更新過。直接貼上會蓋掉那次更新，請先確認。' : '有還沒公佈的變更。';
+  $('copyJson').disabled = !published;
+
+  $('statMon').textContent = `${+month.slice(5)}月`;
+  const end = month + '-31', since = Core.toStr(Core.toDay(Core.toStr(Date.UTC(+month.slice(0, 4), +month.slice(5), 0) / 864e5)) - 89);
+  $('stat').innerHTML = Core.CODES.filter(c => Core.parse(c).post === $('statPost').value)
+    .sort((a, b) => Core.parse(a).no - Core.parse(b).no || (a < b ? -1 : 1))
+    .map(c => `<tr><td>${who(c)}</td><td>${Core.hours(events, c, month + '-01', end)}</td><td>${Core.hours(events, c, since, end)}</td></tr>`).join('');
+}
+
+async function copy(text, btn, out = $('out')) {
+  out.hidden = false; out.value = text;
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { out.select(); try { ok = document.execCommand('copy'); } catch (_) {} }
+  const old = btn.dataset.t || (btn.dataset.t = btn.textContent);
+  btn.textContent = ok ? '已複製' : '請從下方手動複製';
+  setTimeout(() => btn.textContent = old, 2000);
+}
+
+// 由網址推出 repo：帳號.github.io/專案/ → github.com/帳號/專案
+{
+  const user = (/^([\w-]+)\.github\.io$/i.exec(location.hostname) || [])[1];
+  const repo = location.pathname.split('/').slice(1, -1)[0] || (user && location.hostname);
+  if (user) for (const [id, f] of [['gh', 'data'], ['ghNames', 'names']]) $(id).href = `https://github.com/${user}/${repo}/edit/main/${f}.json`;
+}
+$('post').onchange = fillCodes;
+$('statPost').onchange = render;
+$('month').onchange = e => { month = e.target.value; render(); };
+$('from').onchange = () => { if (!$('to').value || $('to').value < $('from').value) $('to').value = $('from').value; };
+$('add').onclick = () => {
+  const off = $('code').value, from = $('from').value, to = $('to').value, msg = $('msg');
+  if (!from || !to) return void (msg.textContent = '請選日期。');
+  if (to < from) return void (msg.textContent = '最後一天不能早於第一天。');
+  if (Core.toDay(to) - Core.toDay(from) > 60) return void (msg.textContent = '一次最多登記 60 天。');
+  const res = Core.autoFill(events, off, from, to, opt, today(), $('kind').value === 'vacant'), got = res.added;
+  if (!got.length) return void (msg.textContent = '這段期間沒有新的上班日要補（可能是輪休，或已經登記過）。');
+  events = res.events; month = got[0].date.slice(0, 7);
+  save();
+  const word = $('kind').value ? '缺員' : '請假', miss = got.filter(e => !Core.isFilled(e)).length, full = got.filter(e => e.cover).length,
+    moved = got.filter(e => e.move && e.back).length, split = got.length - full - moved - miss;
+  msg.textContent = `${off} ${word} ${got.length} 個班：` + [['整班', full], ['前4後4', split], ['調班', moved]].filter(x => x[1]).map(x => x.join(' ')).join('、')
+    + (miss ? `${miss < got.length ? '、' : ''}沒補滿 ${miss}，請在下方手動選人` : '') + '。'
+    + (res.changed.length ? ` 同崗位有人日期相近，已連帶調整：${res.changed.map(e => `${md(e.date)} ${e.off}`).join('、')}，請一起確認。` : '');
+};
+$('list').addEventListener('change', ev => {
+  const act = ev.target.dataset.act, e = events[+ev.target.closest('.ev').dataset.i], v = ev.target.value;
+  if (act === 'mode') { delete e.cover; delete e.front; delete e.back; delete e.move; e.mode = v; store.set('draft', { base, events }); render(); return; }
+  if (v) e[act] = v; else delete e[act];
+  if (dirty()) store.set('draft', { base, events }); else store.del('draft');
+  render();
+});
+$('list').addEventListener('click', ev => {
+  if (ev.target.dataset.act === 'alt') {
+    const e = events[+ev.target.closest('.ev').dataset.i];
+    delete e.front; delete e.back; delete e.move; delete e.mode; e.cover = ev.target.dataset.c;
+    return save();
+  }
+  if (ev.target.dataset.act !== 'del') return;
+  events.splice(+ev.target.closest('.ev').dataset.i, 1); save();
+});
+$('copyJson').onclick = ev => {
+  const n = new Date();
+  const updated = `${today()} ${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`;
+  const evs = Core.normalize({ events }).events;
+  // 一筆一行，在 GitHub 上看差異比較清楚
+  copy(`{\n  "updated": "${updated}",\n  "events": [${evs.length ? '\n' + evs.map(e => '    ' + JSON.stringify(e)).join(',\n') + '\n  ' : ''}]\n}\n`, ev.target);
+};
+$('discard').onclick = () => {
+  if (!$('discard').dataset.sure) { $('discard').dataset.sure = 1; $('discard').textContent = '再按一次確認放棄草稿'; setTimeout(() => { delete $('discard').dataset.sure; $('discard').textContent = '放棄草稿，重新載入已公佈的版本'; }, 3000); return; }
+  store.del('draft'); location.reload();
+};
+for (const k of ['minRest', 'maxRun', 'monthCap']) { $(k).value = opt[k]; $(k).onchange = () => { const v = parseFloat($(k).value); if (v >= 0) opt[k] = v; $(k).value = opt[k]; store.set('opt', opt); render(); }; }
+$('handover').checked = opt.handover; $('handover').onchange = () => { opt.handover = $('handover').checked; store.set('opt', opt); render(); };
+
+// ---------- 人名 ----------
+function drawNames() {
+  $('nameGrid').innerHTML = Object.keys(Core.POSTS).map(p => `<h3>${p}</h3><div class="g">` + Core.CODES.filter(c => Core.parse(c).post === p)
+    .map(c => `<label>${c}<input data-c="${c}" maxlength="20" autocomplete="off" value="${esc(names[c] || '')}" /></label>`).join('') + '</div>').join('');
+}
+function saveNames() {
+  store.set('names', names);
+  const keep = $('code').value; fillCodes(); $('code').value = keep; if (!$('code').value) $('code').selectedIndex = 0;
+  render();
+}
+$('nameGrid').addEventListener('change', ev => {
+  const c = ev.target.dataset.c, v = ev.target.value.trim();
+  if (v) names[c] = v; else delete names[c];
+  saveNames();
+});
+// 可從 Excel 貼「代號 人名」兩欄，或只貼一欄人名依序往下填
+$('nameGrid').addEventListener('paste', ev => {
+  const lines = ev.clipboardData.getData('text').split(/\r?\n/).map(t => t.trim()).filter(Boolean);
+  if (lines.length < 2) return;
+  ev.preventDefault();
+  let i = Core.CODES.indexOf(ev.target.dataset.c);
+  for (const l of lines) {
+    const m = /^([A-Za-z]+[1-3])[\s,，:：]+(.+)$/.exec(l);
+    if (m && Core.parse(m[1].toUpperCase())) names[m[1].toUpperCase()] = m[2].trim();
+    else if (i < Core.CODES.length) names[Core.CODES[i++]] = l;
+  }
+  names = Names.clean(names); saveNames(); drawNames();
+});
+$('genPw').onclick = () => { $('newPw').value = Names.password(); };
+$('loadNames').onclick = async () => {
+  try {
+    names = await Names.open(nameFile, $('oldPw').value);
+    $('newPw').value = $('oldPw').value.trim(); store.set('adminPw', $('newPw').value); $('oldPw').value = ''; $('nameOpen').hidden = true;
+    saveNames(); drawNames(); $('nameMsg').textContent = '已載入名單。';
+  } catch (e) { $('nameMsg').textContent = '密碼不對，請再試一次。'; }
+};
+$('copyNames').onclick = async ev => {
+  const btn = ev.target, pw = Names.norm($('newPw').value), n = Object.keys(names).length;
+  if (!n) return void ($('nameMsg').textContent = '還沒填人名。');
+  if (pw.length < 4) return void ($('nameMsg').textContent = '密碼至少要 4 個字。');
+  store.set('adminPw', $('newPw').value.trim());    // 只記在這台裝置
+  const f = await Names.lock(names, pw);
+  await copy(JSON.stringify(f, null, 2) + '\n', btn, $('nameOut'));
+  $('nameMsg').textContent = `已加密 ${n} 個人名。請先把密碼記下來，忘記就解不開。${pw.length < 12 ? '這組密碼偏短，擋不住有心人破解，建議人名只寫姓或遮字。' : ''}`;
+};
+
+(async function init() {
+  month = today().slice(0, 7);
+  fillPosts();
+  $('from').value = $('to').value = today();
+  try {
+    const r = await fetch('data.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    published = Core.normalize(await r.json());
+  } catch (e) { console.error(e); }
+  drawNames();
+  $('newPw').value = store.get('adminPw') || '';
+  try {
+    const r = await fetch('names.json', { cache: 'no-store' });
+    nameFile = r.ok ? await r.json() : null;
+    $('nameOpen').hidden = !(Names.exists(nameFile) && !Object.keys(names).length);
+  } catch (e) { console.error(e); }
+  const d = store.get('draft');
+  // 草稿和已公佈內容相同 = 已經公佈完成，清掉草稿
+  if (d && !(published && cmp(d.events) === cmp(published.events))) { events = Core.normalize(d).events; base = d.base; }
+  else { store.del('draft'); events = published ? published.events.map(e => ({ ...e })) : []; base = published ? published.updated : ''; }
+  render();
+})();
+</script>
+</body>
+</html>

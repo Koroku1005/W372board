@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#5d4037" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="輪班表" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="icon" href="favicon.png" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <title>中鋼三班四輪出勤表</title>
+  <script src="solarlunar.min.js"></script>
+  <script src="core.js"></script>
+  <script src="names.js"></script>
+  <style>
+    :root {
+      --bg: #f3eee4;
+      --card: #fffdf8;
+      --ink: #2c2416;
+      --muted: #7a6e5b;
+      --line: #e4d9c5;
+      --today: #c62828;
+      --accent: #bf360c;
+      --bar: #5d4037;
+      --a: #c62828;
+      --a-bg: #fdecea;
+      --b: #0277bd;
+      --b-bg: #e3f2fd;
+      --c: #2e7d32;
+      --c-bg: #e8f5e9;
+      --d: #6a1b9a;
+      --d-bg: #f3e5f5;
+      --early: #2e7d32;
+      --early-bg: #e8f5e9;
+      --mid: #1565c0;
+      --mid-bg: #e3f2fd;
+      --late: #6a1b9a;
+      --late-bg: #f3e5f5;
+      --off: #757575;
+      --off-bg: #eceff1;
+      --safe-t: env(safe-area-inset-top, 0px);
+      --safe-b: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      padding: calc(8px + var(--safe-t)) 6px calc(14px + var(--safe-b));
+    }
+    .wrap { max-width: 900px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 8px; }
+    header h1 { font-size: 1.05rem; letter-spacing: .06em; color: #4e342e; }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 6px;
+      margin-bottom: 8px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .toolbar select, .toolbar button {
+      font: inherit;
+      font-size: 16px;
+      border-radius: 8px;
+      border: 1px solid #d7cbb6;
+      background: #fff;
+      height: 36px;
+      padding: 0 6px;
+      color: var(--ink);
+    }
+    .toolbar button {
+      border: none;
+      font-weight: 700;
+      white-space: nowrap;
+      padding: 0 10px;
+    }
+    #y { width: 72px; }
+    #y, #m, #d { padding: 0 1px; }
+    #m, #d { width: 58px; }
+    #team { width: 72px; font-weight: 700; }
+    #go { background: var(--bar); color: #fff; }
+    #todayBtn { background: #efe6d4; color: #4e342e; }
+
+    .month-nav {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0 0 8px;
+    }
+    .month-nav h2 { flex: 1; text-align: center; font-size: .98rem; line-height: 1.25; }
+    .month-nav button:disabled { opacity: .35; }
+    .month-nav button {
+      font: inherit;
+      border: none;
+      background: #efe6d4;
+      color: #4e342e;
+      border-radius: 8px;
+      min-width: 40px;
+      height: 36px;
+    }
+
+    .cal {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+      touch-action: pan-y;
+    }
+    .weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      background: var(--bar);
+      color: #fff8e7;
+      text-align: center;
+      font-size: .8rem;
+      padding: 8px 0;
+    }
+    .days { display: grid; grid-template-columns: repeat(7, 1fr); }
+    .day {
+      border-right: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      padding: 6px 3px 7px;
+      cursor: pointer;
+      min-width: 0;
+    }
+    .day:nth-child(7n) { border-right: none; }
+    .day.out { background: #f7f3eb; opacity: .72; }
+    .day.today { box-shadow: inset 0 0 0 2px var(--today); background: #fff8f0; }
+    .day.hit { box-shadow: inset 0 0 0 2px #2e7d32; }
+    .date-num { font-size: 1.05rem; font-weight: 800; line-height: 1.15; }
+    .lunar {
+      font-size: .68rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin: 1px 0 4px;
+    }
+    .lunar .term { color: var(--accent); margin-left: 2px; }
+
+    .lunar .hol { color: var(--today); font-weight: 700; }
+    .day.holiday .date-num { color: var(--today); }
+    .chips { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; }
+    .chip {
+      font-size: .62rem; font-weight: 700; line-height: 1.35; text-align: center;
+      border-radius: 4px; padding: 1px 0; word-break: keep-all; overflow: hidden;
+      background: #fff3cd; color: #7a4f00;
+    }
+    .chip.off { background: #5d4037; color: #fff; }
+    .board { margin-top: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+    .board h2 { font-size: .95rem; }
+    .board .upd { font-size: .72rem; color: var(--muted); margin-bottom: 4px; }
+    .ev { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: .86rem; line-height: 1.5; }
+    .ev .when { flex: 0 0 4.9em; font-weight: 700; }
+    .ev.past { opacity: .5; }
+    .ev .ot { margin-top: 4px; }
+    .ev .none { color: var(--today); font-weight: 700; }
+    #unlock { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--line); font-size: .84rem; }
+    #unlock div { display: flex; gap: 6px; margin-top: 4px; }
+    #unlock input { flex: 1; min-width: 0; font: inherit; font-size: 16px; height: 40px; border: 1px solid #d7cbb6; border-radius: 8px; padding: 0 10px; }
+    #unlock button, #lock { font: inherit; font-weight: 700; border: none; border-radius: 8px; height: 40px; padding: 0 16px; background: var(--bar); color: #fff; }
+    #lock { background: #efe6d4; color: #4e342e; font-size: .84rem; margin-top: 8px; }
+    #pwMsg { color: var(--today); }
+    #unlock[hidden], #lock[hidden] { display: none; }
+    .empty { font-size: .84rem; color: var(--muted); padding: 6px 0; }
+    #sheetEvents { margin-top: 10px; }
+    .sheet { max-height: 85vh; overflow-y: auto; }
+
+    .lines { display: flex; flex-direction: column; gap: 3px; }
+    .ln {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-radius: 5px;
+      padding: 3px 4px;
+      font-size: .72rem;
+      font-weight: 700;
+      line-height: 1.3;
+      min-width: 0;
+    }
+    .ln .who { flex: 0 0 auto; margin-right: 2px; }
+    .ln .sh { flex: 1; text-align: left; }
+    .ln .nth { flex: 0 0 auto; font-weight: 600; opacity: .9; }
+    .ln.A { background: var(--a-bg); color: var(--a); }
+    .ln.B { background: var(--b-bg); color: var(--b); }
+    .ln.C { background: var(--c-bg); color: var(--c); }
+    .ln.D { background: var(--d-bg); color: var(--d); }
+    .ln.s-早 { background: var(--early-bg); color: var(--early); }
+    .ln.s-中 { background: var(--mid-bg); color: var(--mid); }
+    .ln.s-晚 { background: var(--late-bg); color: var(--late); }
+    .ln.s-休 { background: var(--off-bg); color: var(--off); }
+    .ln.solo {
+      font-size: clamp(0.82rem, 3.6vw, 1.05rem);
+      padding: 6px 3px;
+      justify-content: center;
+      gap: 4px;
+      overflow: hidden;
+    }
+    .ln.solo .who { display: none; }
+    .ln.solo .sh { flex: 0; font-size: 1em; letter-spacing: 0; }
+    .ln.solo .nth { font-size: 1em; }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      justify-content: center;
+      margin-top: 8px;
+      font-size: .74rem;
+      color: var(--muted);
+    }
+    .note {
+      margin-top: 8px;
+      font-size: .72rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .sheet-bg {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.45);
+      z-index: 20;
+    }
+    .sheet-bg.show { display: block; }
+    .sheet {
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      background: var(--card);
+      border-radius: 16px 16px 0 0;
+      padding: 12px 14px calc(16px + var(--safe-b));
+      z-index: 21;
+      transform: translateY(110%);
+      transition: transform .22s ease;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    .sheet.show { transform: translateY(0); }
+    .handle { width: 40px; height: 4px; border-radius: 4px; background: #d7cbb6; margin: 0 auto 10px; }
+    .sheet h3 { font-size: 1.02rem; margin-bottom: 4px; }
+    .sheet .sub { color: var(--muted); font-size: .82rem; margin-bottom: 10px; }
+    .grid4 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .card-shift { border-radius: 12px; padding: 10px 8px; text-align: center; }
+    .card-shift.A { background: var(--a-bg); color: var(--a); }
+    .card-shift.B { background: var(--b-bg); color: var(--b); }
+    .card-shift.C { background: var(--c-bg); color: var(--c); }
+    .card-shift.D { background: var(--d-bg); color: var(--d); }
+    .card-shift b { display: block; font-size: 1.25rem; }
+
+    @media (max-width: 380px) {
+      .toolbar { gap: 3px; padding: 6px 4px; }
+      .toolbar button { padding: 0 6px; }
+      #y { width: 66px; } #m, #d { width: 54px; } #team { width: 62px; padding: 0 2px; }
+      .lunar { font-size: .62rem; letter-spacing: -.04em; }
+    }
+    @media (min-width: 700px) {
+      .ln { font-size: .86rem; padding: 4px 6px; }
+      .ln.solo { font-size: 1.05rem; padding: 8px 6px; }
+      .date-num { font-size: 1.2rem; }
+      .lunar { font-size: .78rem; }
+      .day { padding: 8px 5px 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>中鋼　三班四輪出勤表</h1>
+    </header>
+
+    <div class="toolbar">
+      <select id="y" aria-label="年"></select>
+      <select id="m" aria-label="月"></select>
+      <select id="d" aria-label="日"></select>
+      <button id="go">查詢</button>
+      <select id="team" aria-label="股別">
+        <option value="ALL">全部</option>
+        <option value="A">A股</option>
+        <option value="B">B股</option>
+        <option value="C">C股</option>
+        <option value="D">D股</option>
+      </select>
+      <button id="todayBtn">今天</button>
+    </div>
+
+    <div class="month-nav">
+      <button id="prev">‹</button>
+      <h2 id="title"></h2>
+      <button id="next">›</button>
+    </div>
+
+    <div class="cal" id="cal">
+      <div class="weekdays">
+        <div>日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div>
+      </div>
+      <div class="days" id="days"></div>
+    </div>
+
+    <div class="legend">
+      <span style="color:var(--a)">■ A股</span>
+      <span style="color:var(--b)">■ B股</span>
+      <span style="color:var(--c)">■ C股</span>
+      <span style="color:var(--d)">■ D股</span>
+      <span>01 晚（夜）前一日 23:00–07:10</span>
+      <span>02 早 07:00–15:10</span>
+      <span>03 中 15:00–23:10</span>
+    </div>
+    <section class="board">
+      <form id="unlock" hidden>
+        <label for="pw">輸入密碼顯示人名</label>
+        <div><input id="pw" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" /><button>顯示</button></div>
+        <p id="pwMsg" role="status"></p>
+      </form>
+      <h2 id="boardTitle"></h2>
+      <div class="upd" id="boardUpd"></div>
+      <div id="boardList"></div>
+      <button id="lock" hidden>在這台裝置隱藏人名</button>
+    </section>
+    <p class="note">20 天循環：早5→休2→晚5→休2→中5→休1。A／B／C／D 各錯開 5 天。晚班算在下班那天，例如 1/5 晚班是 1/4 23:00 上班。國定假日依人事總處辦公日曆，目前收錄 2026–2027 年。實際出勤以公司正式班表為準。</p>
+  </div>
+
+  <div class="sheet-bg" id="mask"></div>
+  <div class="sheet" id="sheet">
+    <div class="handle"></div>
+    <h3 id="sheetTitle"></h3>
+    <div class="sub" id="sheetSub"></div>
+    <div class="grid4" id="sheetGrid"></div>
+    <div id="sheetEvents"></div>
+  </div>
+
+  <script>
+    const { TIMES, HOLIDAYS } = Core;
+    const WEEK = ['日','一','二','三','四','五','六'];
+    const YEAR_MIN = 2020, YEAR_MAX = 2040;
+    const store = {
+      get(k) { try { return localStorage.getItem('shift:' + k); } catch (e) { return null; } },
+      set(k, v) { try { localStorage.setItem('shift:' + k, v); } catch (e) {} },
+      del(k) { try { localStorage.removeItem('shift:' + k); } catch (e) {} }
+    };
+
+    let viewY, viewM, hitDay = null;
+    let myTeam = ['A','B','C','D'].includes(store.get('team')) ? store.get('team') : 'ALL';
+    let board = { updated: '', events: [] }, boardState = 'loading';
+
+    function shiftsOf(y, m, d) {
+      const day = Core.toDay(Core.ymd(y, m, d)), out = {};
+      for (const t of Core.TEAMS) out[t] = Core.detail(t, day);
+      return out;
+    }
+    const touches = (e, team) => team === 'ALL' || [e.off, e.cover, e.front, e.back, e.move].some(c => c && Core.parse(c).team === team);
+    let names = {}, nameFile = null;
+    const esc = t => t.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+    const who = c => names[c] ? `${c} ${esc(names[c])}` : c;
+    async function loadNames() {
+      try {
+        const res = await fetch('names.json', { cache: 'no-cache' });
+        nameFile = res.ok ? await res.json() : null;
+      } catch (e) { console.error(e); return; }
+      names = {};
+      const pw = store.get('pw');
+      if (Names.exists(nameFile) && pw) await tryUnlock(pw, true);
+      showLock(); renderBoard();
+    }
+    async function tryUnlock(pw, silent) {
+      try { names = await Names.open(nameFile, pw); store.set('pw', Names.norm(pw)); return true; }
+      catch (e) {
+        document.getElementById('pwMsg').textContent = silent ? '密碼已更換，請重新輸入。' : '密碼不對，請再試一次。';
+        if (silent) store.del('pw');
+        return false;
+      }
+    }
+    function showLock() {
+      const has = Names.exists(nameFile), open = Object.keys(names).length > 0;
+      document.getElementById('unlock').hidden = !has || open;
+      document.getElementById('lock').hidden = !open;
+    }
+    function coverHtml(e) {
+      const row = c => `<div class="ot"><b>${who(c.who)}</b> ${c.part === 'move' ? '' : '加 '}${Core.coverLabel(board.events, e, c)}</div>`;
+      const none = t => `<div class="ot none">${t}未補</div>`;
+      if (!Core.coversOf(e).length) return none('');
+      const list = Core.coversOf(e).map(row);
+      if (!e.cover && !e.front && !e.move) list.unshift(none('前4小時'));
+      if (!e.cover && !e.back) list.push(none('後4小時'));
+      return list.join('');
+    }
+    function eventHtml(e, withDate) {
+      const [, m, d] = e.date.split('-').map(Number);
+      const now = new Date();
+      const past = withDate && e.date < Core.ymd(now.getFullYear(), now.getMonth() + 1, now.getDate());
+      return `<div class="ev${past ? ' past' : ''}"><span class="when">${withDate ? `${m}/${d}（${WEEK[new Date(e.date + 'T00:00:00').getDay()]}）` : ''}${Core.shiftName(Core.shiftOfEvent(e))}</span>
+        <span><b>${who(e.off)}</b> ${e.vacant ? '缺員' : '請假'}${coverHtml(e)}</span></div>`;
+    }
+    function renderBoard() {
+      const mon = Core.ymd(viewY, viewM, 1).slice(0, 7);
+      const list = board.events.filter(e => e.date.startsWith(mon) && touches(e, myTeam));
+      document.getElementById('boardTitle').textContent = `${viewM}月 請假、缺員與加班${myTeam === 'ALL' ? '' : `（${myTeam}股）`}`;
+      document.getElementById('boardUpd').textContent = board.updated ? `更新：${board.updated}` : '';
+      document.getElementById('boardList').innerHTML = list.length ? list.map(e => eventHtml(e, true)).join('')
+        : `<div class="empty">${{ loading: '讀取中…', error: '讀不到公佈資料，請連線後重新整理。', ok: '這個月沒有公佈的異動。' }[boardState]}</div>`;
+    }
+    async function loadBoard() {
+      try {
+        const res = await fetch('data.json', { cache: 'no-cache' });
+        if (!res.ok) throw new Error(res.status);
+        board = Core.normalize(await res.json()); boardState = 'ok';
+      } catch (e) { console.error(e); if (boardState !== 'ok') boardState = 'error'; }
+      render();
+    }
+    function rocYear(y){ return y - 1911; }
+    const lunarText = (y, m, d) => Core.lunar(window.solarLunar, y, m, d);
+    function daysInMonth(y, m){ return new Date(y, m, 0).getDate(); }
+
+    function fillSelects() {
+      const yEl = document.getElementById('y');
+      const mEl = document.getElementById('m');
+      if (!yEl.options.length) {
+        for (let y = YEAR_MIN; y <= YEAR_MAX; y++) {
+          const o = document.createElement('option');
+          o.value = y;
+          o.textContent = y;
+          yEl.appendChild(o);
+        }
+        for (let m = 1; m <= 12; m++) {
+          const o = document.createElement('option');
+          o.value = m;
+          o.textContent = m + '月';
+          mEl.appendChild(o);
+        }
+      }
+    }
+    function fillDays(y, m, keepDay) {
+      const dEl = document.getElementById('d');
+      const max = daysInMonth(y, m);
+      const cur = keepDay ? Math.min(keepDay, max) : (+dEl.value || 1);
+      dEl.innerHTML = '';
+      for (let d = 1; d <= max; d++) {
+        const o = document.createElement('option');
+        o.value = d;
+        o.textContent = d + '日';
+        dEl.appendChild(o);
+      }
+      dEl.value = String(Math.min(cur, max));
+    }
+
+    function render() {
+      document.getElementById('title').innerHTML =
+        `${viewY}年${viewM}月　<span style="font-weight:500;color:#7a6e5b;font-size:.82rem">民國${rocYear(viewY)}年</span>`;
+
+      const first = new Date(viewY, viewM - 1, 1);
+      const startWeek = first.getDay();
+      const lastDate = daysInMonth(viewY, viewM);
+      const prevLast = daysInMonth(viewM === 1 ? viewY - 1 : viewY, viewM === 1 ? 12 : viewM - 1);
+      const today = new Date();
+      const ty = today.getFullYear(), tm = today.getMonth()+1, td = today.getDate();
+
+      const cells = [];
+      for (let i = 0; i < startWeek; i++) {
+        const dd = prevLast - startWeek + 1 + i;
+        const py = viewM === 1 ? viewY - 1 : viewY;
+        const pm = viewM === 1 ? 12 : viewM - 1;
+        cells.push(cellHtml(py, pm, dd, true, ty, tm, td));
+      }
+      for (let dd = 1; dd <= lastDate; dd++) cells.push(cellHtml(viewY, viewM, dd, false, ty, tm, td));
+      const remain = (7 - (cells.length % 7)) % 7;
+      for (let i = 1; i <= remain; i++) {
+        const ny = viewM === 12 ? viewY + 1 : viewY;
+        const nm = viewM === 12 ? 1 : viewM + 1;
+        cells.push(cellHtml(ny, nm, i, true, ty, tm, td));
+      }
+      document.getElementById('days').innerHTML = cells.join('');
+      document.getElementById('prev').disabled = viewY === YEAR_MIN && viewM === 1;
+      document.getElementById('next').disabled = viewY === YEAR_MAX && viewM === 12;
+      renderBoard();
+    }
+
+    function cellHtml(y, m, d, out, ty, tm, td) {
+      const sh = shiftsOf(y, m, d);
+      const lu = lunarText(y, m, d);
+      const isToday = y===ty && m===tm && d===td;
+      const isHit = hitDay && y===hitDay.y && m===hitDay.m && d===hitDay.d;
+      const date = Core.ymd(y, m, d), hol = HOLIDAYS[date];
+      const evs = board.events.filter(e => e.date === date && touches(e, myTeam));
+      let chips = '';
+      const offChip = e => `<span class="chip off">${e.off}<wbr>${e.vacant ? '缺員' : '請假'}</span>`;
+      if (evs.length && myTeam === 'ALL')
+        chips = evs.slice(0, 4).map(offChip).join('') + (evs.length > 4 ? `<span class="chip">＋${evs.length - 4}</span>` : '');
+      else if (evs.length) {
+        const mine = [], ot = {};
+        for (const e of evs) {
+          if (Core.parse(e.off).team === myTeam) mine.push(offChip(e));
+          for (const c of Core.coversOf(e)) if (Core.parse(c.who).team === myTeam) {
+            const p = Core.partner(board.events, e, c);
+            if (c.part !== 'full' && p && p.c.part === 'full') continue;    // 已併在 12 小時那一筆
+            (ot[c.who] = ot[c.who] || []).push(Core.coverLabel(board.events, e, c));
+          }
+        }
+        for (const w in ot) mine.push(`<span class="chip">${w}<br>${ot[w].join('<br>').replace(/ /g, '<br>').replace(/([+~])/g, '$1<wbr>')}</span>`);
+        chips = mine.slice(0, 3).join('') + (mine.length > 3 ? `<span class="chip">＋${mine.length - 3}</span>` : '');
+      }
+      const cls = ['day', hol?'holiday':'', out?'out':'', isToday?'today':'', isHit?'hit':''].filter(Boolean).join(' ');
+      const teams = myTeam === 'ALL' ? ['A','B','C','D'] : [myTeam];
+      const lines = teams.map(t => {
+        const info = sh[t];
+        const colorCls = info.shift === '休' ? 's-休' : (myTeam === 'ALL' ? t : `s-${info.shift}`);
+        const solo = myTeam === 'ALL' ? '' : ' solo';
+        return `<div class="ln ${colorCls}${solo}"><span class="who">${t}</span><span class="sh">${info.shift}</span><span class="nth">${info.day}</span></div>`;
+      }).join('');
+      return `<div class="${cls}" data-y="${y}" data-m="${m}" data-d="${d}">
+        <div class="date-num">${d}</div>
+        <div class="lunar">${hol ? `<span class="hol">${hol}</span>` : lu.term ? `<span class="term">${lu.term}</span>` : lu.text}</div>
+        <div class="lines">${lines}</div>
+        ${chips ? `<div class="chips">${chips}</div>` : ''}
+      </div>`;
+    }
+
+    function setView(y, m, highlightDay) {
+      viewY = y; viewM = m;
+      hitDay = highlightDay ? { y, m, d: highlightDay } : null;
+      document.getElementById('y').value = String(y);
+      document.getElementById('m').value = String(m);
+      fillDays(y, m, highlightDay || +document.getElementById('d').value);
+      if (highlightDay) document.getElementById('d').value = String(highlightDay);
+      render();
+    }
+
+    function openSheet(y, m, d) {
+      const sh = shiftsOf(y, m, d);
+      const lu = lunarText(y, m, d);
+      const dt = new Date(y, m-1, d);
+      document.getElementById('sheetTitle').textContent = `${y}/${m}/${d}　星期${WEEK[dt.getDay()]}`;
+      const hol = HOLIDAYS[Core.ymd(y, m, d)];
+      document.getElementById('sheetSub').textContent = `${hol ? hol + '　·　' : ''}農曆 ${lu.text}${lu.term ? '　' + lu.term : ''}　·　民國${rocYear(y)}年`;
+      document.getElementById('sheetGrid').innerHTML = ['A','B','C','D'].map(t => {
+        const info = sh[t];
+        return `<div class="card-shift ${t}"><small>${t}股</small><b>${info.shift} ${info.day}</b><small>${TIMES[info.shift]}</small></div>`;
+      }).join('');
+      const evs = board.events.filter(e => e.date === Core.ymd(y, m, d));
+      document.getElementById('sheetEvents').innerHTML = evs.map(e => eventHtml(e, false)).join('');
+      document.getElementById('mask').classList.add('show');
+      document.getElementById('sheet').classList.add('show');
+    }
+    function closeSheet() {
+      document.getElementById('mask').classList.remove('show');
+      document.getElementById('sheet').classList.remove('show');
+    }
+
+    document.getElementById('prev').onclick = () => {
+      let y = viewY, m = viewM - 1;
+      if (m < 1) { m = 12; y--; }
+      if (y < YEAR_MIN) return;
+      setView(y, m, null);
+    };
+    document.getElementById('next').onclick = () => {
+      let y = viewY, m = viewM + 1;
+      if (m > 12) { m = 1; y++; }
+      if (y > YEAR_MAX) return;
+      setView(y, m, null);
+    };
+    document.getElementById('go').onclick = () => {
+      const y = +document.getElementById('y').value;
+      const m = +document.getElementById('m').value;
+      const d = +document.getElementById('d').value;
+      setView(y, m, d);
+    };
+    document.getElementById('todayBtn').onclick = () => {
+      const n = new Date();
+      setView(n.getFullYear(), n.getMonth()+1, n.getDate());
+    };
+    document.getElementById('y').onchange = () => fillDays(+document.getElementById('y').value, +document.getElementById('m').value);
+    document.getElementById('m').onchange = () => fillDays(+document.getElementById('y').value, +document.getElementById('m').value);
+    document.getElementById('team').onchange = (e) => {
+      myTeam = e.target.value;
+      store.set('team', myTeam);
+      render();
+    };
+    document.getElementById('days').addEventListener('click', (e) => {
+      const el = e.target.closest('.day');
+      if (!el) return;
+      openSheet(+el.dataset.y, +el.dataset.m, +el.dataset.d);
+    });
+    document.getElementById('mask').onclick = closeSheet;
+
+    let sx = 0, sy = 0;
+    const cal = document.getElementById('cal');
+    cal.addEventListener('touchstart', (e) => {
+      sx = e.changedTouches[0].clientX;
+      sy = e.changedTouches[0].clientY;
+    }, { passive: true });
+    cal.addEventListener('touchend', (e) => {
+      const dx = e.changedTouches[0].clientX - sx;
+      const dy = e.changedTouches[0].clientY - sy;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        if (dx < 0) document.getElementById('next').click();
+        else document.getElementById('prev').click();
+      }
+    }, { passive: true });
+
+    (function init(){
+      fillSelects();
+      document.getElementById('team').value = myTeam;
+      const n = new Date();
+      fillDays(n.getFullYear(), n.getMonth()+1, n.getDate());
+      setView(n.getFullYear(), n.getMonth()+1, n.getDate());
+      loadBoard(); loadNames();
+      document.getElementById('unlock').onsubmit = async ev => {
+        ev.preventDefault();
+        const pw = document.getElementById('pw'), msg = document.getElementById('pwMsg');
+        if (!pw.value.trim()) return;
+        msg.textContent = '確認中…';
+        if (await tryUnlock(pw.value, false)) { msg.textContent = ''; pw.value = ''; }
+        showLock(); renderBoard();
+      };
+      document.getElementById('lock').onclick = () => { names = {}; store.del('pw'); showLock(); renderBoard(); };
+      // 從背景切回來時重抓公佈資料；跨日的話順便更新「今天」
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) loadBoard(); });
+      if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
+    })();
+  </script>
+</body>
+</html>
