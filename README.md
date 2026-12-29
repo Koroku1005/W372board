@@ -2,8 +2,8 @@
 
 中鋼三班四輪輪班表，附請假／加班公佈欄。
 
-- 公佈欄（同仁看）：`index.html`
-- 排班頁（領班用）：`admin.html`
+- 公佈欄（同仁看）：[`index.html`](https://koroku1005.github.io/W372board/)
+- 排班頁（領班用）：[`admin.html`](https://koroku1005.github.io/W372board/admin.html)
 
 ## 公佈流程
 
