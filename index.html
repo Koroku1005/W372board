@@ -169,6 +169,7 @@
     }
     .bar.long { text-align: left; padding-left: 7px; font-size: .68rem; }
     .bar.vacant { background: #455a64; }
+    .bar .wide { display: none; }
     .bar.first { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }
     .bar.last { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
     .bar.cont { left: 0; width: calc(var(--n) * 100% + (var(--n) - 1) * 1px - 2px); }
@@ -293,6 +294,8 @@
       .ln.solo { font-size: 1.05rem; padding: 8px 6px; }
       .date-num { font-size: 1.2rem; }
       .lunar { font-size: .78rem; }
+      .bar { font-size: .72rem; text-overflow: ellipsis; }
+      .bar .wide { display: inline; } .bar .slim { display: none; }
       .day { --padx: 5px; padding: 8px 5px 8px; }
     }
   </style>
@@ -459,8 +462,9 @@
       box.innerHTML = `<b>${who(me)}　${viewM}月要加的班</b>` + (rows.join('') || `<div>${boardState === 'ok' ? '這個月沒有。' : '還讀不到資料。'}</div>`);
     }
 
-    /* 同一個人連續幾天請假合成一條。依週切開，並排出每條在第幾列 */
-    const MAX_BARS = 5;
+    /* 同一個人連續幾天合成一條，依週切開。請假在上、缺員在下；
+       同一週裡同一個人固定在同一列，缺員每個代號各占一列、上下順序固定 */
+    const MAX_BARS = 6;
     function weekBars(startDay) {
       const end = startDay + 6, runs = [];
       const list = board.events.filter(e => myTeam === 'ALL' || Core.parse(e.off).team === myTeam);
@@ -474,19 +478,32 @@
         let to = d; while (to < end && same(to + 1)) to++;
         runs.push({ e, col: d - startDay, n: to - d + 1, first: !same(d - 1), last: !same(to + 1) });
       }
-      runs.sort((a, b) => a.col - b.col || b.n - a.n);
-      const lanes = [];
+      const people = new Map();
       for (const x of runs) {
-        let l = lanes.findIndex(t => t <= x.col);
-        if (l < 0) l = lanes.length;
-        lanes[l] = x.col + x.n; x.lane = l;
+        const k = x.e.off + (x.e.vacant ? '+' : '');
+        if (!people.has(k)) people.set(k, { vacant: !!x.e.vacant, off: x.e.off, runs: [] });
+        people.get(k).runs.push(x);
       }
+      const byStart = p => Math.min(...p.runs.map(x => x.col)), days = p => p.runs.reduce((a, x) => a + x.n, 0);
+      const all = [...people.values()], lanes = [];    // lanes[i] = 這一列已占用的日子
+      const put = (p, l) => {
+        lanes[l] = lanes[l] || new Set();
+        for (const x of p.runs) { x.lane = l; for (let i = 0; i < x.n; i++) lanes[l].add(x.col + i); }
+      };
+      const free = (p, set) => p.runs.every(x => { for (let i = 0; i < x.n; i++) if (set.has(x.col + i)) return false; return true; });
+      all.filter(p => !p.vacant).sort((a, b) => byStart(a) - byStart(b) || days(b) - days(a)).forEach(p => {
+        const l = lanes.findIndex(set => free(p, set));
+        put(p, l < 0 ? lanes.length : l);
+      });
+      all.filter(p => p.vacant).sort((a, b) => Core.CODES.indexOf(a.off) - Core.CODES.indexOf(b.off)).forEach(p => put(p, lanes.length));
       const shown = Math.min(lanes.length, MAX_BARS), over = lanes.length > MAX_BARS;
       return Array.from({ length: 7 }, (_, col) => {
         if (!lanes.length) return '';
         const bars = runs.filter(x => x.col === col && x.lane < MAX_BARS).map(x => {
           const word = x.e.vacant ? '缺員' : '請假';
-          const text = x.n >= 3 ? `${who(x.e.off)} ${word}` : x.n === 1 && Core.label(x.e.off).length > 3 ? Core.label(x.e.off) + (x.e.vacant ? '缺' : '假') : `${Core.label(x.e.off)}${x.n > 1 ? ' ' : ''}${word}`;
+          const code = Core.label(x.e.off), full = `${code} ${word}${names[x.e.off] ? ' ' + esc(names[x.e.off]) : ''}`;
+          // 只有一天的長條在手機上放不下，另備短的寫法
+          const text = x.n > 1 ? full : `<span class="wide">${full}</span><span class="slim">${code.length > 3 ? code + (x.e.vacant ? '缺' : '假') : code + word}</span>`;
           return `<div class="bar${x.n > 1 ? ' long' : ''}${x.e.vacant ? ' vacant' : ''}${x.first ? ' first' : ' cont'}${x.last ? ' last' : ''}" style="--n:${x.n};top:${x.lane * 19}px">${text}</div>`;
         }).join('');
         const more = runs.filter(x => x.lane >= MAX_BARS && x.col <= col && col < x.col + x.n).length;
