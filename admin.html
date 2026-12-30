@@ -79,6 +79,8 @@
     <div id="stale"></div>
     <div id="redoMsg" role="status" class="muted"></div>
     <div id="list"></div>
+    <button id="replan" style="margin-top:10px">今天以後全部重新排</button>
+    <p class="muted" style="margin-top:4px">會蓋掉你手動換過的同崗位人選；指定其他崗位的不動。</p>
   </section>
 
   <section>
@@ -321,6 +323,16 @@ $('list').addEventListener('click', ev => {
   if (ev.target.dataset.act !== 'del') return;
   events.splice(+ev.target.closest('.ev').dataset.i, 1); save();
 });
+$('replan').onclick = () => {
+  const b = $('replan');
+  if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '再按一次確認全部重排'; setTimeout(() => { delete b.dataset.sure; b.textContent = '今天以後全部重新排'; }, 4000); return; }
+  const key = e => [e.cover, e.front, e.back, e.move].join(), old = new Map(events.map(e => [e.date + e.off, key(e)]));
+  events = Core.replanAll(Core.normalize({ events }).events, opt, today());
+  const n = events.filter(e => old.get(e.date + e.off) !== key(e)).length;
+  $('noMsg').hidden = true; save();
+  $('redoMsg').textContent = n ? `已重排，${n} 筆有變動。確認後記得重新公佈。` : '已重排，沒有變動。';
+  $('redoMsg').scrollIntoView({ block: 'center' });
+};
 $('copyJson').onclick = ev => {
   const n = new Date();
   const updated = `${today()} ${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`;

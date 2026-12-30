@@ -222,15 +222,28 @@
 
   const same = (off, team) => { const p = parse(off); return p.post + team + p.no; };
 
-  /* 自動排班：同代號優先，再找同崗位其他號碼。同崗位、日期相近的請假一起重排，回傳 { events, added, changed }
+  /* 自動排班：同崗位的人輪流，請假者的同號先排。同崗位、日期相近的請假一起重排，回傳 { events, added, changed }
      依序最佳化：1. 缺的時數最少
                  2. 人力代價最低：休假者出來一次算 6，當班的人每多上 1 小時算 1
                     → 一人請假：休假者整班(6) 優於 前4後4(8)
                     → 兩人請假：休假者連上 12 小時＋另一人 4 小時(10) 優於 兩個休假者各 8 小時(12)
-                 3. 盡量不動已排好的　4. 同代號優先　5. 加班時數最平均（含近 90 天）
+                 3. 盡量不動已排好的　4. 同崗位各號輪流（見 turnNo）　5. 加班時數最平均（含近 90 天）
      夜班只排整班；沒有休假者能補時，改由當天早班的人 02 調 01（見 move）
      today 之前的、手動指定其他崗位的，都不會動 */
   const CALL = 6, EXT = 4;
+  /* 輪流：每一股各自輪。第一次用和請假者同號，之後換下一號；隔 3 天以上沒輪到就重新從同號開始。
+     調班（02 調 01）不算輪到一次 */
+  function turnNo(events, off, team, day) {
+    const { post, no } = parse(off), nos = POSTS[post];
+    let last = null, at = -1;
+    for (const e of events) if (e.off === off) {
+      const d = toDay(e.date);
+      if (d >= day || day - d > 2 || d <= at) continue;
+      const c = coversOf(e).find(x => x.part !== 'move' && parse(x.who).team === team && parse(x.who).post === post);
+      if (c) { last = parse(c.who).no; at = d; }
+    }
+    return last === null ? no : nos[(nos.indexOf(last) + 1) % nos.length];
+  }
   function autoFill(events, off, from, to, options, today, vacant) {
     const me = parse(off), mates = CODES.filter(c => parse(c).post === me.post), isMate = c => mates.includes(c);
     const added = [];
@@ -264,18 +277,21 @@
       for (const st of beam) {
         if (st.wait.some(w => w.t < now)) continue;    // 說好要接整班的人沒接到
         const ctx = base.concat(st.picks, blank);
+        const turn = {}; for (const t of TEAMS) turn[t] = turnNo(ctx, slot.off, t, d);
         const test = (w, part, c = ctx) => { const q = check(c, w, d, shift, part, options); return !q.hard && (q.issues.length ? q.issues : true); };
         const push = (ev, miss, cost, wait) => {
           const h = { ...st.h }, e = { date: slot.date, off: slot.off, ...(slot.old.vacant && { vacant: true }), ...ev };
           let other = st.other;
-          for (const c of coversOf(e)) { h[c.who] += c.hours; if (parse(c.who).no !== no) other++; }
+          for (const c of coversOf(e)) { h[c.who] += c.hours; if (parse(c.who).no !== (c.part === 'move' ? no : turn[parse(c.who).team])) other++; }
           next.push({ picks: st.picks.concat(e), miss: st.miss + miss, cost: st.cost + cost, other, h, wait: wait || st.wait,
             moved: st.moved + (redo.includes(slot.old) && !eq(e, slot.old) ? 1 : 0) });
         };
         let whole = false;
+        // 中班：休假那股前一天已經有人出來補過，這天就改前4後4（補不滿時才再叫休假的人）
+        const yday = toStr(d - 1), again = shift === '中' && ctx.some(e => e.off === slot.off && e.date === yday && e.cover && parse(e.cover).team === restTeam);
         for (const w of near) if (parse(w).team === restTeam && test(w, 'full') === true) {
           const left = st.wait.filter(x => !(x.w === w && x.t === now));
-          whole = true; push({ cover: w }, 0, left.length < st.wait.length ? 0 : CALL, left);    // 先答應的人，代價已經算過
+          whole = true; push({ cover: w }, 0, left.length < st.wait.length ? 0 : again ? 2 * EXT + 1 : CALL, left);    // 先答應的人，代價已經算過
         }
         if (shift === '晚') {
           if (!whole) for (const m of near) if (onDuty(ctx, m, d, '早') && test(m, 'move') === true) {
@@ -311,6 +327,24 @@
     const picks = beam.find(b => !b.wait.length).picks;
     const changed = slots.map((x, i) => [x.old, picks[i]]).filter(([o, p]) => redo.includes(o) && !eq(o, p)).map(([, p]) => p);
     return { events: fixed.concat(picks), added: picks.filter(p => added.some(a => a.date === p.date && a.off === p.off)), changed };
+  }
+
+  /* 今天以後的請假／缺員照目前規則全部重排。手動指定其他崗位的不動。
+     連續的請假當成一段來排，輪流的順序才會對 */
+  function replanAll(events, options, today) {
+    const redo = events.filter(e => e.date >= today && coversOf(e).every(c => parse(c.who).post === parse(e.off).post));
+    let out = events.filter(e => !redo.includes(e));
+    const runs = [];
+    for (const e of redo.slice().sort((a, b) => a.off === b.off ? (a.date < b.date ? -1 : 1) : CODES.indexOf(a.off) - CODES.indexOf(b.off))) {
+      const l = runs[runs.length - 1], d = toDay(e.date);
+      let next = null;
+      if (l) { next = l.to + 1; while (shiftOf(parse(l.off).team, next) === '休') next++; }
+      if (l && l.off === e.off && !!l.vacant === !!e.vacant && next === d) l.to = d;
+      else runs.push({ off: e.off, vacant: e.vacant, from: d, to: d });
+    }
+    runs.sort((a, b) => a.from - b.from);
+    for (const x of runs) out = autoFill(out, x.off, toStr(x.from), toStr(x.to), options, today, x.vacant).events;
+    return out;
   }
 
   // ---------- 加班的寫法 ----------
@@ -360,5 +394,5 @@
   }
 
   return { PATTERN, TEAMS, TIMES, POSTS, CODES, HOLIDAYS, DEFAULTS, parse, toDay, toStr, ymd, shiftOf, detail, teamOn, same,
-    lunar, normalize, shiftOfEvent, isFilled, coversOf, hours, prevShift, nextShift, check, autoFill, auditEvent, partner, shiftName, coverLabel, KEY };
+    lunar, normalize, shiftOfEvent, isFilled, coversOf, hours, prevShift, nextShift, check, autoFill, replanAll, auditEvent, partner, shiftName, coverLabel, KEY };
 });
