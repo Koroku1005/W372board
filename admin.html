@@ -158,7 +158,7 @@ let opt = { ...Core.DEFAULTS, ...(store.get('opt') || {}) };
 let events = [], published = null, base = '', month;
 let names = Names.clean(store.get('names')), nameFile = null;
 const esc = t => t.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const who = c => names[c] ? `${c} ${esc(names[c])}` : c;
+const who = c => names[c] ? `${Core.label(c)} ${esc(names[c])}` : Core.label(c);
 const cmp = evs => JSON.stringify(Core.normalize({ events: evs }).events);
 const dirty = () => !published || cmp(events) !== cmp(published.events);
 const md = s => `${+s.slice(5, 7)}/${+s.slice(8)}（${WEEK[new Date(s + 'T00:00:00').getDay()]}）`;
@@ -170,7 +170,7 @@ function save() {
   render();
 }
 function fillPosts() {
-  for (const id of ['post', 'statPost']) $(id).innerHTML = Object.keys(Core.POSTS).map(p => `<option>${p}</option>`).join('');
+  for (const id of ['post', 'statPost']) $(id).innerHTML = Object.keys(Core.POSTS).map(p => `<option value="${p}">${Core.postName(p)}</option>`).join('');
   fillCodes();
 }
 function fillCodes() {
@@ -279,7 +279,7 @@ function setNoOT(box) {
   store.set('opt', opt); render();
   const hit = box.checked ? events.filter(e => e.date >= today() && Core.coversOf(e).some(x => x.who === c)) : [];
   const m = $('noMsg'); m.hidden = !hit.length;
-  m.textContent = hit.length ? `${c} 已經被排了 ${hit.length} 筆（${hit.map(e => md(e.date)).join('、')}），請到上方清單按「重新自動排」。` : '';
+  m.textContent = hit.length ? `${Core.label(c)} 已經被排了 ${hit.length} 筆（${hit.map(e => md(e.date)).join('、')}），請到上方清單按「重新自動排」。` : '';
   box.closest('.g').after(m);
 }
 $('statPost').onchange = render;
@@ -296,9 +296,9 @@ $('add').onclick = () => {
   save();
   const word = $('kind').value ? '缺員' : '請假', miss = got.filter(e => !Core.isFilled(e)).length, full = got.filter(e => e.cover).length,
     moved = got.filter(e => e.move && e.back).length, split = got.length - full - moved - miss;
-  msg.textContent = `${off} ${word} ${got.length} 個班：` + [['整班', full], ['前4後4', split], ['調班', moved]].filter(x => x[1]).map(x => x.join(' ')).join('、')
+  msg.textContent = `${Core.label(off)} ${word} ${got.length} 個班：` + [['整班', full], ['前4後4', split], ['調班', moved]].filter(x => x[1]).map(x => x.join(' ')).join('、')
     + (miss ? `${miss < got.length ? '、' : ''}沒補滿 ${miss}，請在下方手動選人` : '') + '。'
-    + (res.changed.length ? ` 同崗位有人日期相近，已連帶調整：${res.changed.map(e => `${md(e.date)} ${e.off}`).join('、')}，請一起確認。` : '');
+    + (res.changed.length ? ` 同崗位有人日期相近，已連帶調整：${res.changed.map(e => `${md(e.date)} ${Core.label(e.off)}`).join('、')}，請一起確認。` : '');
 };
 $('list').addEventListener('change', ev => {
   const act = ev.target.dataset.act, e = events[+ev.target.closest('.ev').dataset.i], v = ev.target.value;
@@ -312,7 +312,7 @@ $('list').addEventListener('click', ev => {
     const i = +ev.target.closest('.ev').dataset.i, e = events[i];
     const res = Core.autoFill(events.filter((x, j) => j !== i), e.off, e.date, e.date, opt, today(), e.vacant);
     events = res.events; $('noMsg').hidden = true; save();
-    $('redoMsg').textContent = `已重排 ${md(e.date)} ${e.off}` + (res.changed.length ? `，連帶調整 ${res.changed.map(x => `${md(x.date)} ${x.off}`).join('、')}` : '') + '。';
+    $('redoMsg').textContent = `已重排 ${md(e.date)} ${Core.label(e.off)}` + (res.changed.length ? `，連帶調整 ${res.changed.map(x => `${md(x.date)} ${Core.label(x.off)}`).join('、')}` : '') + '。';
     return;
   }
   if (ev.target.dataset.act === 'alt') {
@@ -350,8 +350,8 @@ $('handover').checked = opt.handover; $('handover').onchange = () => { opt.hando
 // ---------- 人名 ----------
 function drawNames() {
   $('nameBox').firstElementChild.after($('noMsg')); $('noMsg').hidden = true;    // 重畫前先移出，避免被清掉
-  $('nameGrid').innerHTML = Object.keys(Core.POSTS).map(p => `<h3>${p}</h3><div class="g">` + Core.CODES.filter(c => Core.parse(c).post === p)
-    .map(c => `<div><label>${c}<input data-c="${c}" maxlength="20" autocomplete="off" value="${esc(names[c] || '')}" /></label><label class="check"><input type="checkbox" data-no="${c}"${(opt.noOT || []).some(x => x.who === c) ? ' checked' : ''} />不加班</label></div>`).join('') + '</div>').join('');
+  $('nameGrid').innerHTML = Object.keys(Core.POSTS).map(p => `<h3>${Core.postName(p)}</h3><div class="g">` + Core.CODES.filter(c => Core.parse(c).post === p)
+    .map(c => `<div><label>${Core.label(c)}<input data-c="${c}" maxlength="20" autocomplete="off" value="${esc(names[c] || '')}" /></label><label class="check"><input type="checkbox" data-no="${c}"${(opt.noOT || []).some(x => x.who === c) ? ' checked' : ''} />不加班</label></div>`).join('') + '</div>').join('');
 }
 function saveNames() {
   store.set('names', names);
@@ -372,8 +372,8 @@ $('nameGrid').addEventListener('paste', ev => {
   ev.preventDefault();
   let i = Core.CODES.indexOf(ev.target.dataset.c);
   for (const l of lines) {
-    const m = /^([A-Za-z]+[1-3])[\s,，:：]+(.+)$/.exec(l);
-    if (m && Core.parse(m[1].toUpperCase())) names[m[1].toUpperCase()] = m[2].trim();
+    const m = /^(\S+)[\s,，:：]+(.+)$/.exec(l), code = m && Core.findCode(m[1]);
+    if (code) names[code] = m[2].trim();
     else if (i < Core.CODES.length) names[Core.CODES[i++]] = l;
   }
   names = Names.clean(names); saveNames(); drawNames();

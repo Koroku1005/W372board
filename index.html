@@ -124,16 +124,18 @@
       font-size: .8rem;
       padding: 8px 0;
     }
-    .days { display: grid; grid-template-columns: repeat(7, 1fr); }
+    .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
     .day {
       border-right: 1px solid var(--line);
       border-bottom: 1px solid var(--line);
-      padding: 6px 3px 7px;
+      --padx: 3px;
+      padding: 6px var(--padx) 7px;
       cursor: pointer;
       min-width: 0;
     }
     .day:nth-child(7n) { border-right: none; }
-    .day.out { background: #f7f3eb; opacity: .72; }
+    .day.out { background: #f7f3eb; }
+    .day.out > :not(.bars) { opacity: .6; }
     .day.today { box-shadow: inset 0 0 0 2px var(--today); background: #fff8f0; }
     .day.hit { box-shadow: inset 0 0 0 2px #2e7d32; }
     .date-num { font-size: 1.05rem; font-weight: 800; line-height: 1.15; }
@@ -155,7 +157,30 @@
       border-radius: 4px; padding: 1px 0; word-break: keep-all; overflow: hidden;
       background: #fff3cd; color: #7a4f00;
     }
-    .chip.off { background: #5d4037; color: #fff; }
+    .chip.me { background: #c2410c; color: #fff; }
+    .day.mine { background: #ffedd5; }
+    /* 請假長條：畫在起始那格，寬度跨過後面幾天；點擊會穿過去點到日期 */
+    .bars { position: relative; margin: 4px calc(-1 * var(--padx)) 0; pointer-events: none; }
+    .bar {
+      position: absolute; left: 2px; z-index: 1; height: 17px; line-height: 17px;
+      width: calc(var(--n) * 100% + (var(--n) - 1) * 1px - 4px);
+      padding: 0 1px; overflow: hidden; white-space: nowrap; text-align: center; letter-spacing: -.02em;
+      font-size: .6rem; font-weight: 700; background: #5d4037; color: #fff;
+    }
+    .bar.long { text-align: left; padding-left: 7px; font-size: .68rem; }
+    .bar.vacant { background: #455a64; }
+    .bar.first { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }
+    .bar.last { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
+    .bar.cont { left: 0; width: calc(var(--n) * 100% + (var(--n) - 1) * 1px - 2px); }
+    .more { position: absolute; left: 0; right: 0; text-align: center; font-size: .6rem; font-weight: 700; color: var(--muted); }
+    .merow { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .88rem; font-weight: 700; }
+    .merow select { flex: 1; min-width: 0; font: inherit; font-size: 16px; height: 40px; border: 1px solid #d7cbb6; border-radius: 8px; background: #fff; color: var(--ink); padding: 0 8px; }
+    #myBox { background: #ffedd5; border-radius: 10px; padding: 10px 12px; margin-top: 8px; font-size: .88rem; line-height: 1.6; }
+    #myBox[hidden] { display: none; }
+    #myBox .item { display: flex; gap: 8px; font-variant-numeric: tabular-nums; }
+    #myBox .item b { flex: 0 0 5em; }
+    #myBox small { color: var(--muted); }
+    .ev.hasme { background: #ffedd5; margin: 0 -12px; padding-left: 12px; padding-right: 12px; }
     .board { margin-top: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
     .board h2 { font-size: .95rem; }
     .board .upd { font-size: .72rem; color: var(--muted); margin-bottom: 4px; }
@@ -268,7 +293,7 @@
       .ln.solo { font-size: 1.05rem; padding: 8px 6px; }
       .date-num { font-size: 1.2rem; }
       .lunar { font-size: .78rem; }
-      .day { padding: 8px 5px 8px; }
+      .day { --padx: 5px; padding: 8px 5px 8px; }
     }
   </style>
 </head>
@@ -293,6 +318,11 @@
       <button id="todayBtn">今天</button>
     </div>
 
+    <div class="merow">
+      <label for="me">我的職位</label>
+      <select id="me"><option value="">不指定</option></select>
+    </div>
+
     <div class="month-nav">
       <button id="prev">‹</button>
       <h2 id="title"></h2>
@@ -305,6 +335,8 @@
       </div>
       <div class="days" id="days"></div>
     </div>
+
+    <div id="myBox" hidden></div>
 
     <div class="legend">
       <span style="color:var(--a)">■ A股</span>
@@ -350,6 +382,7 @@
 
     let viewY, viewM, hitDay = null;
     let myTeam = ['A','B','C','D'].includes(store.get('team')) ? store.get('team') : 'ALL';
+    let me = Core.parse(store.get('me') || '') ? store.get('me') : '';
     let board = { updated: '', events: [] }, boardState = 'loading';
 
     function shiftsOf(y, m, d) {
@@ -360,7 +393,7 @@
     const touches = (e, team) => team === 'ALL' || [e.off, e.cover, e.front, e.back, e.move].some(c => c && Core.parse(c).team === team);
     let names = {}, nameFile = null;
     const esc = t => t.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-    const who = c => names[c] ? `${c} ${esc(names[c])}` : c;
+    const who = c => names[c] ? `${Core.label(c)} ${esc(names[c])}` : Core.label(c);
     async function loadNames() {
       try {
         const res = await fetch('names.json', { cache: 'no-cache' });
@@ -369,7 +402,7 @@
       names = {};
       const pw = store.get('pw');
       if (Names.exists(nameFile) && pw) await tryUnlock(pw, true);
-      showLock(); renderBoard();
+      showLock(); render();
     }
     async function tryUnlock(pw, silent) {
       try { names = await Names.open(nameFile, pw); store.set('pw', Names.norm(pw)); return true; }
@@ -397,10 +430,71 @@
       const [, m, d] = e.date.split('-').map(Number);
       const now = new Date();
       const past = withDate && e.date < Core.ymd(now.getFullYear(), now.getMonth() + 1, now.getDate());
-      return `<div class="ev${past ? ' past' : ''}"><span class="when">${withDate ? `${m}/${d}（${WEEK[new Date(e.date + 'T00:00:00').getDay()]}）` : ''}${Core.shiftName(Core.shiftOfEvent(e))}</span>
+      const has = me && [e.off, e.cover, e.front, e.back, e.move].includes(me);
+      return `<div class="ev${past ? ' past' : ''}${has ? ' hasme' : ''}"><span class="when">${withDate ? `${m}/${d}（${WEEK[new Date(e.date + 'T00:00:00').getDay()]}）` : ''}${Core.shiftName(Core.shiftOfEvent(e))}</span>
         <span><b>${who(e.off)}</b> ${e.vacant ? '缺員' : '請假'}${coverHtml(e)}</span></div>`;
     }
+    // 某一筆裡 code 這個人要加的班；連上 12 小時的只列一次
+    function otOf(e, code) {
+      const out = [];
+      for (const c of Core.coversOf(e)) if (c.who === code) {
+        const p = Core.partner(board.events, e, c);
+        if (c.part !== 'full' && p && p.c.part === 'full') continue;
+        out.push({ part: c.part, label: Core.coverLabel(board.events, e, c) });
+      }
+      return out;
+    }
+    const chipText = t => t.replace(/ /g, '<br>').replace(/([+~])/g, '$1<wbr>');
+    const md = date => { const [, m, d] = date.split('-').map(Number); return `${m}/${d}（${WEEK[new Date(date + 'T00:00:00').getDay()]}）`; };
+    function renderMine() {
+      const box = document.getElementById('myBox');
+      box.hidden = !me;
+      if (!me) return;
+      const mon = Core.ymd(viewY, viewM, 1).slice(0, 7), rows = [];
+      for (const e of board.events) if (e.date.startsWith(mon)) for (const o of otOf(e, me)) {
+        const night = o.part === 'move' || (o.part === 'full' && Core.shiftOfEvent(e) === '晚');
+        const y = Core.toStr(Core.toDay(e.date) - 1).split('-').map(Number);
+        rows.push(`<div class="item"><b>${md(e.date)}</b><span>${o.part === 'move' ? '' : '加 '}${o.label}${night ? ` <small>${y[1]}/${y[2]} 2300 上班</small>` : ''}</span></div>`);
+      }
+      box.innerHTML = `<b>${who(me)}　${viewM}月要加的班</b>` + (rows.join('') || `<div>${boardState === 'ok' ? '這個月沒有。' : '還讀不到資料。'}</div>`);
+    }
+
+    /* 同一個人連續幾天請假合成一條。依週切開，並排出每條在第幾列 */
+    const MAX_BARS = 5;
+    function weekBars(startDay) {
+      const end = startDay + 6, runs = [];
+      const list = board.events.filter(e => myTeam === 'ALL' || Core.parse(e.off).team === myTeam);
+      const map = new Map(list.map(e => [e.off + e.date, e]));
+      const at = (off, d) => map.get(off + Core.toStr(d));
+      for (const e of list) {
+        const d = Core.toDay(e.date);
+        if (d < startDay || d > end) continue;
+        const same = x => { const o = at(e.off, x); return !!o && !!o.vacant === !!e.vacant; };
+        if (d > startDay && same(d - 1)) continue;    // 不是這週的第一天
+        let to = d; while (to < end && same(to + 1)) to++;
+        runs.push({ e, col: d - startDay, n: to - d + 1, first: !same(d - 1), last: !same(to + 1) });
+      }
+      runs.sort((a, b) => a.col - b.col || b.n - a.n);
+      const lanes = [];
+      for (const x of runs) {
+        let l = lanes.findIndex(t => t <= x.col);
+        if (l < 0) l = lanes.length;
+        lanes[l] = x.col + x.n; x.lane = l;
+      }
+      const shown = Math.min(lanes.length, MAX_BARS), over = lanes.length > MAX_BARS;
+      return Array.from({ length: 7 }, (_, col) => {
+        if (!lanes.length) return '';
+        const bars = runs.filter(x => x.col === col && x.lane < MAX_BARS).map(x => {
+          const word = x.e.vacant ? '缺員' : '請假';
+          const text = x.n >= 3 ? `${who(x.e.off)} ${word}` : x.n === 1 && Core.label(x.e.off).length > 3 ? Core.label(x.e.off) + (x.e.vacant ? '缺' : '假') : `${Core.label(x.e.off)}${x.n > 1 ? ' ' : ''}${word}`;
+          return `<div class="bar${x.n > 1 ? ' long' : ''}${x.e.vacant ? ' vacant' : ''}${x.first ? ' first' : ' cont'}${x.last ? ' last' : ''}" style="--n:${x.n};top:${x.lane * 19}px">${text}</div>`;
+        }).join('');
+        const more = runs.filter(x => x.lane >= MAX_BARS && x.col <= col && col < x.col + x.n).length;
+        return `<div class="bars" style="height:${shown * 19 + (over ? 14 : 0)}px">${bars}${more ? `<div class="more" style="top:${shown * 19}px">＋${more}</div>` : ''}</div>`;
+      });
+    }
     function renderBoard() {
+      renderMine();
       const mon = Core.ymd(viewY, viewM, 1).slice(0, 7);
       const list = board.events.filter(e => e.date.startsWith(mon) && touches(e, myTeam));
       document.getElementById('boardTitle').textContent = `${viewM}月 請假、缺員與加班${myTeam === 'ALL' ? '' : `（${myTeam}股）`}`;
@@ -463,19 +557,21 @@
       const today = new Date();
       const ty = today.getFullYear(), tm = today.getMonth()+1, td = today.getDate();
 
-      const cells = [];
+      const cells = [], day0 = Core.toDay(Core.ymd(viewY, viewM, 1)) - startWeek;
+      let week = [];
+      const barsAt = () => { const i = cells.length % 7; if (!i) week = weekBars(day0 + cells.length); return week[i]; };
       for (let i = 0; i < startWeek; i++) {
         const dd = prevLast - startWeek + 1 + i;
         const py = viewM === 1 ? viewY - 1 : viewY;
         const pm = viewM === 1 ? 12 : viewM - 1;
-        cells.push(cellHtml(py, pm, dd, true, ty, tm, td));
+        cells.push(cellHtml(py, pm, dd, true, ty, tm, td, barsAt()));
       }
-      for (let dd = 1; dd <= lastDate; dd++) cells.push(cellHtml(viewY, viewM, dd, false, ty, tm, td));
+      for (let dd = 1; dd <= lastDate; dd++) cells.push(cellHtml(viewY, viewM, dd, false, ty, tm, td, barsAt()));
       const remain = (7 - (cells.length % 7)) % 7;
       for (let i = 1; i <= remain; i++) {
         const ny = viewM === 12 ? viewY + 1 : viewY;
         const nm = viewM === 12 ? 1 : viewM + 1;
-        cells.push(cellHtml(ny, nm, i, true, ty, tm, td));
+        cells.push(cellHtml(ny, nm, i, true, ty, tm, td, barsAt()));
       }
       document.getElementById('days').innerHTML = cells.join('');
       document.getElementById('prev').disabled = viewY === YEAR_MIN && viewM === 1;
@@ -483,31 +579,25 @@
       renderBoard();
     }
 
-    function cellHtml(y, m, d, out, ty, tm, td) {
+    function cellHtml(y, m, d, out, ty, tm, td, bars) {
       const sh = shiftsOf(y, m, d);
       const lu = lunarText(y, m, d);
       const isToday = y===ty && m===tm && d===td;
       const isHit = hitDay && y===hitDay.y && m===hitDay.m && d===hitDay.d;
       const date = Core.ymd(y, m, d), hol = HOLIDAYS[date];
-      const evs = board.events.filter(e => e.date === date && touches(e, myTeam));
-      let chips = '';
-      const offChip = e => `<span class="chip off">${e.off}<wbr>${e.vacant ? '缺員' : '請假'}</span>`;
-      if (evs.length && myTeam === 'ALL')
-        chips = evs.slice(0, 4).map(offChip).join('') + (evs.length > 4 ? `<span class="chip">＋${evs.length - 4}</span>` : '');
-      else if (evs.length) {
-        const mine = [], ot = {};
-        for (const e of evs) {
-          if (Core.parse(e.off).team === myTeam) mine.push(offChip(e));
-          for (const c of Core.coversOf(e)) if (Core.parse(c.who).team === myTeam) {
-            const p = Core.partner(board.events, e, c);
-            if (c.part !== 'full' && p && p.c.part === 'full') continue;    // 已併在 12 小時那一筆
-            (ot[c.who] = ot[c.who] || []).push(Core.coverLabel(board.events, e, c));
-          }
+      const evs = board.events.filter(e => e.date === date);
+      const mine = me ? evs.flatMap(e => otOf(e, me)) : [];
+      let chips = mine.map(o => `<span class="chip me">${o.part === 'move' ? '' : '加班<br>'}${chipText(o.label)}</span>`).join('');
+      if (!me && myTeam !== 'ALL') {    // 沒選職位時，列出這一股所有要加班的人
+        const ot = {};
+        for (const e of evs) for (const w of new Set(Core.coversOf(e).map(c => c.who))) if (Core.parse(w).team === myTeam) {
+          const t = otOf(e, w).map(o => o.label);
+          if (t.length) (ot[w] = ot[w] || []).push(...t);
         }
-        for (const w in ot) mine.push(`<span class="chip">${w}<br>${ot[w].join('<br>').replace(/ /g, '<br>').replace(/([+~])/g, '$1<wbr>')}</span>`);
-        chips = mine.slice(0, 3).join('') + (mine.length > 3 ? `<span class="chip">＋${mine.length - 3}</span>` : '');
+        const all = Object.keys(ot);
+        chips = all.slice(0, 3).map(w => `<span class="chip">${Core.label(w)}<br>${chipText(ot[w].join(' '))}</span>`).join('') + (all.length > 3 ? `<span class="chip">＋${all.length - 3}</span>` : '');
       }
-      const cls = ['day', hol?'holiday':'', out?'out':'', isToday?'today':'', isHit?'hit':''].filter(Boolean).join(' ');
+      const cls = ['day', mine.length?'mine':'', hol?'holiday':'', out?'out':'', isToday?'today':'', isHit?'hit':''].filter(Boolean).join(' ');
       const teams = myTeam === 'ALL' ? ['A','B','C','D'] : [myTeam];
       const lines = teams.map(t => {
         const info = sh[t];
@@ -519,6 +609,7 @@
         <div class="date-num">${d}</div>
         <div class="lunar">${hol ? `<span class="hol">${hol}</span>` : lu.term ? `<span class="term">${lu.term}</span>` : lu.text}</div>
         <div class="lines">${lines}</div>
+        ${bars}
         ${chips ? `<div class="chips">${chips}</div>` : ''}
       </div>`;
     }
@@ -581,6 +672,7 @@
     document.getElementById('team').onchange = (e) => {
       myTeam = e.target.value;
       store.set('team', myTeam);
+      if (me && myTeam !== 'ALL' && Core.parse(me).team !== myTeam) { me = ''; store.del('me'); document.getElementById('me').value = ''; }
       render();
     };
     document.getElementById('days').addEventListener('click', (e) => {
@@ -608,6 +700,15 @@
     (function init(){
       fillSelects();
       document.getElementById('team').value = myTeam;
+      const meSel = document.getElementById('me');
+      meSel.innerHTML += Object.keys(Core.POSTS).map(p => `<optgroup label="${Core.postName(p)}">` + Core.CODES.filter(c => Core.parse(c).post === p).map(c => `<option value="${c}">${Core.label(c)}</option>`).join('') + '</optgroup>').join('');
+      meSel.value = me;
+      meSel.onchange = () => {
+        me = meSel.value;
+        if (me) { store.set('me', me); myTeam = Core.parse(me).team; store.set('team', myTeam); document.getElementById('team').value = myTeam; }
+        else store.del('me');
+        render();
+      };
       const n = new Date();
       fillDays(n.getFullYear(), n.getMonth()+1, n.getDate());
       setView(n.getFullYear(), n.getMonth()+1, n.getDate());
@@ -618,9 +719,9 @@
         if (!pw.value.trim()) return;
         msg.textContent = '確認中…';
         if (await tryUnlock(pw.value, false)) { msg.textContent = ''; pw.value = ''; }
-        showLock(); renderBoard();
+        showLock(); render();
       };
-      document.getElementById('lock').onclick = () => { names = {}; store.del('pw'); showLock(); renderBoard(); };
+      document.getElementById('lock').onclick = () => { names = {}; store.del('pw'); showLock(); render(); };
       // 從背景切回來時重抓公佈資料；跨日的話順便更新「今天」
       document.addEventListener('visibilitychange', () => { if (!document.hidden) loadBoard(); });
       if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);

@@ -24,6 +24,17 @@
     return m && { post: m[1], team: m[2], no: +m[3] };
   }
 
+  // 畫面上的崗位名稱。資料檔一律存原代號（LA1、TA1），要改名只改這裡
+  const POST_NAMES = { L: '領班', T: '傾爐' };
+  const postName = p => POST_NAMES[p] || p;
+  const label = code => { const p = parse(code); return p ? postName(p.post) + p.team + p.no : code; };
+  // 從文字找代號：LA1、領班A1 都認得；找不到回傳 null
+  function findCode(text) {
+    let t = String(text).trim().toUpperCase();
+    for (const p in POST_NAMES) if (t.startsWith(POST_NAMES[p])) t = p + t.slice(POST_NAMES[p].length).trim();
+    return CODE_SET.has(t) ? t : null;
+  }
+
   // 日期一律用「自 1970-01-01 起的天數」計算，避開時區問題
   const toDay = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5;
   const strCache = new Map();
@@ -388,11 +399,11 @@
         return y;
       });
       const r = check(ctx, c.who, toDay(e.date), shiftOfEvent(e), c.part, options);
-      r.issues.forEach(m => out.push(`${c.who}：${m}`));
+      r.issues.forEach(m => out.push(`${label(c.who)}：${m}`));
     }
     return out;
   }
 
-  return { PATTERN, TEAMS, TIMES, POSTS, CODES, HOLIDAYS, DEFAULTS, parse, toDay, toStr, ymd, shiftOf, detail, teamOn, same,
+  return { PATTERN, TEAMS, TIMES, POSTS, CODES, postName, label, findCode, HOLIDAYS, DEFAULTS, parse, toDay, toStr, ymd, shiftOf, detail, teamOn, same,
     lunar, normalize, shiftOfEvent, isFilled, coversOf, hours, prevShift, nextShift, check, autoFill, replanAll, auditEvent, partner, shiftName, coverLabel, KEY };
 });
