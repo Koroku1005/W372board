@@ -33,7 +33,7 @@
   .ev .top button { width:auto; height:36px; font-size:.85rem; padding:0 12px; }
   .ev .pick { display:grid; grid-template-columns:7em minmax(0,1fr); gap:6px; }
   .ev .pick.split { grid-template-columns:7em repeat(2,minmax(0,1fr)); }
-  .ev .pick.split select:nth-child(4) { grid-column:2/-1; }
+  .ev .pick.split select:first-child { grid-row:span 2; }
   .warn { color:var(--red); font-size:.82rem; margin-top:4px; font-weight:700; }
   .alts { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
   .alts button { width:auto; height:40px; font-size:.86rem; padding:0 12px; }
@@ -55,7 +55,7 @@
   .check { display:flex; gap:8px; align-items:center; font-size:.86rem; color:var(--ink); }
   summary { font-weight:700; }
   details > div { margin-top:10px; }
-  @media (max-width:420px) { .ev .pick.split { grid-template-columns:1fr; } .ev .pick.split select:nth-child(4) { grid-column:auto; } }
+  @media (max-width:420px) { .ev .pick.split { grid-template-columns:1fr; } .ev .pick.split select:first-child { grid-row:auto; } }
 </style>
 </head>
 <body>
@@ -186,30 +186,31 @@ function fillMonths() {
 }
 
 // 候選名單：全部的人都能選，不合規則的會註明原因並排在後面。同代號 → 同崗位 → 其他崗位
-// key = cover 整班／move 調班／front、back 前後 4 小時（調班時是補空出來的那一班）
+// key = cover 整班／move 調班、move2 再調一人／front、back 前後 4 小時（調班時是補空出來的那一班）
 function candidates(i, key, blank) {
   const e = events[i], off = Core.parse(e.off), day = Core.toDay(e.date), S = Core.shiftOfEvent(e);
-  const shift = (key === 'front' || key === 'back') && e.move ? Core.vacated(e) : S;
-  const part = { cover: 'full', move: 'swap', front: 'front', back: 'back' }[key];
-  const ctx = events.map((x, j) => { if (j !== i) return x; const y = { ...x }; delete y[key]; if (key === 'move') { delete y.back; delete y.front; } return y; });
+  const shift = (key === 'front' || key === 'back') && e.move ? Core.vacated(e) : key === 'move2' ? Core.shiftOf(Core.parse(e.move).team, day) : S;
+  const part = { cover: 'full', move: 'swap', move2: 'swap', front: 'front', back: 'back' }[key];
+  const ctx = events.map((x, j) => { if (j !== i) return x; const y = { ...x }; delete y[key]; if (key === 'move') delete y.move2; if (key === 'move' || key === 'move2') { delete y.back; delete y.front; } return y; });
   const groups = [[], [], []];
   for (const c of Core.CODES) {
     if (c === e.off) continue;
     if (key === 'move' && !Core.canSwap(c, day, S)) continue;    // 當天輪休或同一班，沒有班可以調
+    if (key === 'move2' && (c === e.move || !Core.canChain(e.off, e.move, c, day))) continue;
     const p = Core.parse(c), r = Core.check(ctx, c, day, shift, part, opt);
     groups[p.post === off.post ? (p.no === off.no ? 0 : 1) : 2].push({ c, n: r.issues.length + (r.hard ? 10 : 0), issues: r.issues });
   }
   return `<option value="">${blank}</option>` + groups.map((g, k) => {
     g.sort((a, b) => a.n - b.n);
     return g.length ? `<optgroup label="${['同代號', '同崗位', '其他崗位'][k]}">` + g.map(({ c, issues }) => {
-      const from = key === 'move' ? `（${Core.shiftName(Core.shiftOf(Core.parse(c).team, day))}調過來）` : key !== 'cover' && c === e.move ? '（調班的本人）' : '';
+      const from = key === 'move' || key === 'move2' ? `（${Core.shiftName(Core.shiftOf(Core.parse(c).team, day))}調過來）` : key !== 'cover' && (c === e.move || c === e.move2) ? '（調班的本人）' : '';
       return `<option value="${c}"${c === e[key] ? ' selected' : ''}>${who(c)}${from}${issues.length ? '（' + issues.join('、') + '）' : ''}</option>`;
     }).join('') + '</optgroup>' : '';
   }).join('');
 }
 
 function restHint(e, i) {
-  if (e.cover || e.date < today()) return '';
+  if (e.cover || e.date < today() || (e.manual && Core.isFilled(e))) return '';
   const day = Core.toDay(e.date), shift = Core.shiftOfEvent(e), team = Core.teamOn('休', day), off = Core.parse(e.off);
   const ctx = events.map((x, j) => j === i ? { date: e.date, off: e.off } : x);
   const own = Core.same(e.off, team), r = Core.check(ctx, own, day, shift, 'full', opt);
@@ -225,7 +226,7 @@ function render() {
   $('list').innerHTML = rows.length ? rows.map(([e, i]) => {
     const mode = e.mode || (e.move ? 'move' : e.front || e.back ? 'split' : 'full'), v = Core.vacated(e);
     const picks = mode === 'full' ? [['cover', '未補']] : mode === 'split' ? [['front', '前4 未補'], ['back', '後4 未補']]
-      : [['move', '調班 未選'], ...(v ? [['front', `${Core.shiftName(v)}前4 未補`], ['back', `${Core.shiftName(v)}後4 未補`]] : [])];
+      : [['move', '調班 未選'], ...(v ? [['move2', `${Core.shiftName(Core.shiftOf(Core.parse(e.move).team, Core.toDay(e.date)))}：不再調班，直接補`], ['front', `${Core.shiftName(v)}前4 未補`], ['back', `${Core.shiftName(v)}後4 未補`]] : [])];
     const w = Core.auditEvent(events, e, opt);
     if (!Core.isFilled(e)) w.unshift('還沒補滿');
     return `<div class="ev" data-i="${i}">
@@ -305,11 +306,11 @@ $('add').onclick = () => {
 };
 $('list').addEventListener('change', ev => {
   const act = ev.target.dataset.act, e = events[+ev.target.closest('.ev').dataset.i], v = ev.target.value;
-  if (act === 'mode') { delete e.cover; delete e.front; delete e.back; delete e.move; e.mode = v; e.manual = true; store.set('draft', { base, events }); render(); return; }
+  if (act === 'mode') { delete e.cover; delete e.front; delete e.back; delete e.move; delete e.move2; e.mode = v; e.manual = true; store.set('draft', { base, events }); render(); return; }
   e.manual = true;
-  if (act === 'move') {    // 換人調班，空出來的班也不同了；早班調夜班預設本人再加 4 小時
-    delete e.front; delete e.back;
-    if (v && Core.shiftOfEvent(e) === '晚' && Core.shiftOf(Core.parse(v).team, Core.toDay(e.date)) === '早') e.front = v;
+  if (act === 'move' || act === 'move2') {    // 換人調班，空出來的班也不同了；早班調夜班預設本人再加 4 小時
+    delete e.front; delete e.back; if (act === 'move') delete e.move2;
+    if (act === 'move' && v && Core.shiftOfEvent(e) === '晚' && Core.shiftOf(Core.parse(v).team, Core.toDay(e.date)) === '早') e.front = v;
   }
   if (v) e[act] = v; else if (act === 'front' && e.move) e.front = ''; else delete e[act];
   if (dirty()) store.set('draft', { base, events }); else store.del('draft');
@@ -325,7 +326,7 @@ $('list').addEventListener('click', ev => {
   }
   if (ev.target.dataset.act === 'alt') {
     const e = events[+ev.target.closest('.ev').dataset.i];
-    delete e.front; delete e.back; delete e.move; delete e.mode; e.cover = ev.target.dataset.c; e.manual = true;
+    delete e.front; delete e.back; delete e.move; delete e.move2; delete e.mode; e.cover = ev.target.dataset.c; e.manual = true;
     return save();
   }
   if (ev.target.dataset.act !== 'del') return;
@@ -334,7 +335,7 @@ $('list').addEventListener('click', ev => {
 $('replan').onclick = () => {
   const b = $('replan');
   if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '再按一次確認全部重排'; setTimeout(() => { delete b.dataset.sure; b.textContent = '今天以後全部重新排'; }, 4000); return; }
-  const key = e => [e.cover, e.front, e.back, e.move].join(), old = new Map(events.map(e => [e.date + e.off, key(e)]));
+  const key = e => [e.cover, e.front, e.back, e.move, e.move2].join(), old = new Map(events.map(e => [e.date + e.off, key(e)]));
   events = Core.replanAll(Core.normalize({ events }).events, opt, today());
   const n = events.filter(e => old.get(e.date + e.off) !== key(e)).length;
   $('noMsg').hidden = true; save();

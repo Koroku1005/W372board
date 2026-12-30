@@ -84,8 +84,11 @@
   // 整班：{date, off, cover}　前4後4：{date, off, front, back}　未補：{date, off}
   /* 調班：{date, off, move, front, back}
      move 這個人當天原本上別的班，改來上請假者的班；front／back 補「他空出來那一班」的前4、後4（同一人 = 整班）。
+     連環調班再加 move2：move2 改上 move 空出來的班，front／back 就變成補 move2 空出來的那一班
      front 也可以是 move 本人（例如 02 調 01 再加 0700~1100）。舊資料的 02 調 01 沒有 front，視同本人 */
   const canSwap = (who, day, shift) => { const v = shiftOf(parse(who).team, day); return v !== '休' && v !== shift; };
+  // 第二個調班的人：上的班要和請假的班、第一個人空出來的班都不同
+  const canChain = (off, m1, m2, day) => canSwap(m2, day, shiftOf(parse(off).team, day)) && canSwap(m2, day, shiftOf(parse(m1).team, day));
   function normalize(raw) {
     const seen = new Set(), events = [];
     for (const e of (raw && Array.isArray(raw.events) ? raw.events : [])) {
@@ -101,9 +104,11 @@
       const h = {}; for (const k of ['front', 'back']) if (CODE_SET.has(e[k])) h[k] = e[k];
       if (CODE_SET.has(e.cover)) o.cover = e.cover;
       else if (CODE_SET.has(e.move) && canSwap(e.move, day, shiftOf(parse(e.off).team, day))) {
+        const two = CODE_SET.has(e.move2) && canChain(o.off, e.move, e.move2, day);
         // 沒有 front 欄位的舊 02 調 01 = 本人；空字串 = 前4 未補
         const old = e.front === undefined && shiftOf(parse(e.move).team, day) === '早' && shiftOf(parse(e.off).team, day) === '晚';
-        o.move = e.move; o.front = h.front || (old ? e.move : '');
+        o.move = e.move; if (two) o.move2 = e.move2;
+        o.front = h.front || (old && !two ? e.move : '');
         if (h.back) o.back = h.back;
       } else Object.assign(o, h);
       events.push(o);
@@ -114,15 +119,17 @@
   const shiftOfEvent = e => shiftOf(parse(e.off).team, toDay(e.date));
   const isFilled = e => !!(e.cover || (e.front && e.back));
   // 調班的人空出來的班別
-  const vacated = e => e.move ? shiftOf(parse(e.move).team, toDay(e.date)) : null;
+  const vacated = e => e.move ? shiftOf(parse(e.move2 || e.move).team, toDay(e.date)) : null;    // 最後空出來、要用 front／back 補的班
   // 每個人實際上的時段：s = 班別，part = full 整班／front 前4／back 後4／swap 調班過來；own = 調班的人自己再多上的 4 小時
   function coversOf(e) {
     const S = shiftOfEvent(e), r = [];
     if (e.cover) return [{ who: e.cover, part: 'full', s: S, hours: 8 }];
     const s = e.move ? vacated(e) : S;
     if (e.move) r.push({ who: e.move, part: 'swap', s: S, hours: 0 });
-    if (e.front && e.front === e.back) r.push({ who: e.front, part: 'full', s, hours: 8, own: e.front === e.move });
-    else for (const k of ['front', 'back']) if (e[k]) r.push({ who: e[k], part: k, s, hours: 4, own: e[k] === e.move });
+    if (e.move2) r.push({ who: e.move2, part: 'swap', s: shiftOf(parse(e.move).team, toDay(e.date)), hours: 0 });
+    const isOwn = w => !!w && (w === e.move || w === e.move2);
+    if (e.front && e.front === e.back) r.push({ who: e.front, part: 'full', s, hours: 8, own: isOwn(e.front) });
+    else for (const k of ['front', 'back']) if (e[k]) r.push({ who: e[k], part: k, s, hours: 4, own: isOwn(e[k]) });
     return r;
   }
   function hours(events, who, from, to) {
@@ -148,7 +155,7 @@
   const LOOSE = '沒有相連的班';
   const onLeave = (events, who, day) => { const s = toStr(day); for (const e of events) if (e.off === who && e.date === s) return true; return false; };
 
-  const isMoved = (events, who, day) => { const s = toStr(day); for (const e of events) if (e.move === who && e.date === s) return true; return false; };
+  const isMoved = (events, who, day) => { const s = toStr(day); for (const e of events) if ((e.move === who || e.move2 === who) && e.date === s) return true; return false; };
   // 當天照原班表上班（沒請假也沒被調走）
   const onDuty = (events, who, day, shift) => shiftOf(parse(who).team, day) === shift && !onLeave(events, who, day) && !isMoved(events, who, day);
 
@@ -286,7 +293,7 @@
     const since = toStr(slots[0].d - 90), past = {};
     for (const m of mates) past[m] = hours(fixed, m, since, '9999');
     const spread = h => mates.reduce((a, m) => a + h[m] * h[m], 0);
-    const eq = (a, b) => ['cover', 'front', 'back', 'move'].every(k => a[k] === b[k]);
+    const eq = (a, b) => ['cover', 'front', 'back', 'move', 'move2'].every(k => a[k] === b[k]);
 
     let beam = [{ picks: [], miss: 0, cost: 0, moved: 0, other: 0, h: past, wait: [] }];
     slots.forEach((slot, i) => {
@@ -404,8 +411,8 @@
   }
   function coverLabel(events, e, c) {
     if (c.part === 'swap') {    // 02調01、03調01，自己再多上的 4 小時接在後面
-      const own = coversOf(e).filter(x => x.own);
-      return `${NO[vacated(e)]}調${NO[c.s]}` + own.map(x => '+' + (x.part === 'full' ? shiftName(x.s) : timeText(e, x, false))).join('');
+      const own = coversOf(e).filter(x => x.own && x.who === c.who);
+      return `${NO[shiftOf(parse(c.who).team, toDay(e.date))]}調${NO[c.s]}` + own.map(x => '+' + (x.part === 'full' ? shiftName(x.s) : timeText(e, x, false))).join('');
     }
     if (c.part === 'front' || c.part === 'back') return timeText(e, c, true);
     const p = partner(events, e, c);
@@ -419,7 +426,7 @@
       const ctx = events.map(x => {
         if (x !== e) return x;
         const y = { ...x };
-        if (c.part === 'swap') { delete y.move; delete y.front; delete y.back; }    // 沒有調班就沒有空出來的班
+        if (c.part === 'swap') { if (c.who === e.move) delete y.move; delete y.move2; delete y.front; delete y.back; }    // 沒有調班就沒有空出來的班
         else if (c.part !== 'full') delete y[c.part];
         else { delete y.cover; delete y.front; delete y.back; }
         return y;
@@ -431,5 +438,5 @@
   }
 
   return { PATTERN, TEAMS, TIMES, POSTS, CODES, postName, label, findCode, HOLIDAYS, DEFAULTS, parse, toDay, toStr, ymd, shiftOf, detail, teamOn, same,
-    lunar, normalize, shiftOfEvent, isFilled, coversOf, hours, prevShift, nextShift, check, autoFill, replanAll, auditEvent, partner, shiftName, coverLabel, vacated, canSwap };
+    lunar, normalize, shiftOfEvent, isFilled, coversOf, hours, prevShift, nextShift, check, autoFill, replanAll, auditEvent, partner, shiftName, coverLabel, vacated, canSwap, canChain };
 });

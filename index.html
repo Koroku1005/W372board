@@ -393,7 +393,7 @@
       for (const t of Core.TEAMS) out[t] = Core.detail(t, day);
       return out;
     }
-    const touches = (e, team) => team === 'ALL' || [e.off, e.cover, e.front, e.back, e.move].some(c => c && Core.parse(c).team === team);
+    const touches = (e, team) => team === 'ALL' || [e.off, e.cover, e.front, e.back, e.move, e.move2].some(c => c && Core.parse(c).team === team);
     let names = {}, nameFile = null;
     const esc = t => t.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
     const who = c => names[c] ? `${Core.label(c)} ${esc(names[c])}` : Core.label(c);
@@ -434,7 +434,7 @@
       const [, m, d] = e.date.split('-').map(Number);
       const now = new Date();
       const past = withDate && e.date < Core.ymd(now.getFullYear(), now.getMonth() + 1, now.getDate());
-      const has = me && [e.off, e.cover, e.front, e.back, e.move].includes(me);
+      const has = me && [e.off, e.cover, e.front, e.back, e.move, e.move2].includes(me);
       return `<div class="ev${past ? ' past' : ''}${has ? ' hasme' : ''}"><span class="when">${withDate ? `${m}/${d}（${WEEK[new Date(e.date + 'T00:00:00').getDay()]}）` : ''}${Core.shiftName(Core.shiftOfEvent(e))}</span>
         <span><b>${who(e.off)}</b> ${e.vacant ? '缺員' : '請假'}${coverHtml(e)}</span></div>`;
     }
