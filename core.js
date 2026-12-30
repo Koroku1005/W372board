@@ -19,10 +19,8 @@
   const CODES = [];
   for (const p in POSTS) for (const t of TEAMS) for (const n of POSTS[p]) CODES.push(p + t + n);
   const CODE_SET = new Set(CODES);
-  function parse(code) {
-    const m = /^(L|FLUX|OG|T|HM|KR)([ABCD])([123])$/.exec(code);
-    return m && { post: m[1], team: m[2], no: +m[3] };
-  }
+  const PARSED = new Map(CODES.map(c => { const m = /^([A-Z]+)([ABCD])([123])$/.exec(c); return [c, { post: m[1], team: m[2], no: +m[3] }]; }));
+  const parse = code => PARSED.get(code) || null;
 
   // 畫面上的崗位名稱。資料檔一律存原代號（LA1、TA1），要改名只改這裡
   const POST_NAMES = { L: '領班', T: '傾爐' };
@@ -36,7 +34,12 @@
   }
 
   // 日期一律用「自 1970-01-01 起的天數」計算，避開時區問題
-  const toDay = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5;
+  const dayCache = new Map();
+  const toDay = s => {
+    let d = dayCache.get(s);
+    if (d === undefined) dayCache.set(s, d = Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5);
+    return d;
+  };
   const strCache = new Map();
   const toStr = d => {
     let s = strCache.get(d);
@@ -79,7 +82,10 @@
 
   // ---------- 公佈資料 ----------
   // 整班：{date, off, cover}　前4後4：{date, off, front, back}　未補：{date, off}
-  // 夜班調班：{date, off, move, back}　move = 當天早班的人 02 調 01 再加 4 小時（前一日 23:00–11:00），back = 中班的人提早 4 小時（11:00–15:00）
+  /* 調班：{date, off, move, front, back}
+     move 這個人當天原本上別的班，改來上請假者的班；front／back 補「他空出來那一班」的前4、後4（同一人 = 整班）。
+     front 也可以是 move 本人（例如 02 調 01 再加 0700~1100）。舊資料的 02 調 01 沒有 front，視同本人 */
+  const canSwap = (who, day, shift) => { const v = shiftOf(parse(who).team, day); return v !== '休' && v !== shift; };
   function normalize(raw) {
     const seen = new Set(), events = [];
     for (const e of (raw && Array.isArray(raw.events) ? raw.events : [])) {
@@ -90,24 +96,33 @@
       if (seen.has(k)) continue;
       seen.add(k);
       const o = { date: e.date, off: e.off };
+      if (e.manual === true) o.manual = true;    // 手動排的，自動重排時不動
       if (e.vacant === true) o.vacant = true;    // 缺員（沒有這個欄位就是請假）
+      const h = {}; for (const k of ['front', 'back']) if (CODE_SET.has(e[k])) h[k] = e[k];
       if (CODE_SET.has(e.cover)) o.cover = e.cover;
-      else if (shiftOf(parse(e.off).team, day) === '晚' && CODE_SET.has(e.move) && shiftOf(parse(e.move).team, day) === '早') {
-        o.move = e.move; if (CODE_SET.has(e.back)) o.back = e.back;
-      } else { if (CODE_SET.has(e.front)) o.front = e.front; if (CODE_SET.has(e.back)) o.back = e.back; }
+      else if (CODE_SET.has(e.move) && canSwap(e.move, day, shiftOf(parse(e.off).team, day))) {
+        // 沒有 front 欄位的舊 02 調 01 = 本人；空字串 = 前4 未補
+        const old = e.front === undefined && shiftOf(parse(e.move).team, day) === '早' && shiftOf(parse(e.off).team, day) === '晚';
+        o.move = e.move; o.front = h.front || (old ? e.move : '');
+        if (h.back) o.back = h.back;
+      } else Object.assign(o, h);
       events.push(o);
     }
     events.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : CODES.indexOf(a.off) - CODES.indexOf(b.off));
     return { updated: raw && typeof raw.updated === 'string' ? raw.updated.replace(/[^\d\-: ]/g, '').slice(0, 16) : '', events };
   }
   const shiftOfEvent = e => shiftOf(parse(e.off).team, toDay(e.date));
-  const isFilled = e => !!(e.cover || (e.back && (e.front || e.move)));
+  const isFilled = e => !!(e.cover || (e.front && e.back));
+  // 調班的人空出來的班別
+  const vacated = e => e.move ? shiftOf(parse(e.move).team, toDay(e.date)) : null;
+  // 每個人實際上的時段：s = 班別，part = full 整班／front 前4／back 後4／swap 調班過來；own = 調班的人自己再多上的 4 小時
   function coversOf(e) {
-    const r = [];
-    if (e.cover) r.push({ who: e.cover, part: 'full', hours: 8 });
-    if (e.front) r.push({ who: e.front, part: 'front', hours: 4 });
-    if (e.move) r.push({ who: e.move, part: 'move', hours: 4 });
-    if (e.back) r.push({ who: e.back, part: e.move ? 'late' : 'back', hours: 4 });
+    const S = shiftOfEvent(e), r = [];
+    if (e.cover) return [{ who: e.cover, part: 'full', s: S, hours: 8 }];
+    const s = e.move ? vacated(e) : S;
+    if (e.move) r.push({ who: e.move, part: 'swap', s: S, hours: 0 });
+    if (e.front && e.front === e.back) r.push({ who: e.front, part: 'full', s, hours: 8, own: e.front === e.move });
+    else for (const k of ['front', 'back']) if (e[k]) r.push({ who: e[k], part: k, s, hours: 4, own: e[k] === e.move });
     return r;
   }
   function hours(events, who, from, to) {
@@ -126,13 +141,9 @@
   const prevShift = (d, s) => s === '早' ? [d, '晚'] : s === '中' ? [d, '早'] : [d - 1, '中'];
   const nextShift = (d, s) => s === '早' ? [d, '中'] : s === '中' ? [d + 1, '晚'] : [d, '早'];
 
-  /* part：full 整班、front 前4、back 後4、
-           move 早班的人調去夜班再加 4 小時、late 補他早班空出來的後 4 小時 */
-  function seg(day, shift, part, opt) {
-    if (part === 'late') return seg(day, '早', 'back', opt);
-    if (part === 'move') return { s: day * 1440 + START['晚'], e: day * 1440 + START['晚'] + 720 };
+  function seg(day, shift, part, opt) {    // part：full／swap 8 小時、front 前4、back 後4
     const s = day * 1440 + START[shift] + (part === 'back' ? 240 : 0);
-    return { s, e: s + (part === 'full' ? 480 : 240) + (opt.handover ? HANDOVER : 0) };
+    return { s, e: s + (part === 'full' || part === 'swap' ? 480 : 240) + (opt.handover ? HANDOVER : 0) };
   }
   const LOOSE = '沒有相連的班';
   const onLeave = (events, who, day) => { const s = toStr(day); for (const e of events) if (e.off === who && e.date === s) return true; return false; };
@@ -147,7 +158,8 @@
     const [d, s] = (part === 'front' ? prevShift : nextShift)(day, shift);
     if (onDuty(events, who, d, s)) return d;
     const date = toStr(d);
-    return events.some(e => e.cover === who && e.date === date && shiftOfEvent(e) === s) ? d : null;
+    for (const e of events) if (e.date === date && coversOf(e).some(c => c.who === who && c.s === s && (c.part === 'full' || c.part === 'swap'))) return d;
+    return null;
   }
 
   // 歸屬日：整班算那一班的日期；多上的 4 小時跟著相連的那一班
@@ -167,8 +179,7 @@
       const d = toDay(e.date);
       if (Math.abs(d - day) > 14) continue;
       for (const c of coversOf(e)) if (c.who === who) {
-        const sh = shiftOfEvent(e);
-        list.push({ ...seg(d, sh, c.part, opt), date: ownDate(events, who, d, sh, c.part) });
+        list.push({ ...seg(d, c.s, c.part, opt), date: ownDate(events, who, d, c.s, c.part) });
       }
     }
     return list;
@@ -177,7 +188,6 @@
   /* 檢查 who 能不能補 day 的 shift（part: full/front/back）
      回傳 { hard, issues }：hard = 時間上不可能；issues = 違反的規則說明 */
   function check(events, who, day, shift, part, options) {
-    if (part === 'late') return check(events, who, day, '早', 'back', options);
     const opt = { ...DEFAULTS, ...options }, issues = [], team = parse(who).team;
     if (onLeave(events, who, day)) {
       // 例外：1/5 晚班請假、1/6 晚班銷假的人，1/5 19:00 提早來時間上可行，只提醒、不自動排
@@ -185,14 +195,15 @@
       issues.push('當天請假或缺員');
     }
     if (noOvertime(opt, who, day)) issues.push('不加班');
-    if (part === 'move' && !onDuty(events, who, day, '早')) return { hard: true, issues: ['當天不是上早班'] };
-    // 調班的人原本的早班要先拿掉
-    const others = timeline(part === 'move' ? events.concat({ date: toStr(day), off: who }) : events, who, day, opt);
+    const own = shiftOf(team, day);
+    if (part === 'swap' && (own === '休' || own === shift || !onDuty(events, who, day, own))) return { hard: true, issues: ['當天沒有別的班可調'] };
+    // 調班的人原本的班要先拿掉
+    const others = timeline(part === 'swap' ? events.concat({ date: toStr(day), off: who }) : events, who, day, opt);
     const x = { ...seg(day, shift, part, opt), date: ownDate(events, who, day, shift, part) };
 
     if (others.some(o => Math.min(o.e, x.e) - Math.max(o.s, x.s) > HANDOVER)) return { hard: true, issues: ['該時段已在上班'] };
 
-    if (part === 'move') { /* 原班調動，不需要相連的班 */ }
+    if (part === 'swap') { /* 原班調動，不需要相連的班 */ }
     else if (part !== 'full') {
       if (shift === '晚') issues.push('夜班不能前4後4');
       if (linkedDay(events, who, day, shift, part) === null) issues.push(LOOSE);
@@ -226,7 +237,7 @@
     if (b - a + 1 > opt.maxRun) issues.push(`歸屬日連續 ${b - a + 1} 天`);
 
     const mon = toStr(day).slice(0, 7);
-    const h = hours(events, who, mon + '-01', mon + '-31') + (part === 'full' ? 8 : 4);
+    const h = hours(events, who, mon + '-01', mon + '-31') + (part === 'full' ? 8 : part === 'swap' ? 0 : 4);
     if (h > opt.monthCap) issues.push(`當月加班達 ${h} 小時`);
     return { hard: false, issues };
   }
@@ -239,7 +250,7 @@
                     → 一人請假：休假者整班(6) 優於 前4後4(8)
                     → 兩人請假：休假者連上 12 小時＋另一人 4 小時(10) 優於 兩個休假者各 8 小時(12)
                  3. 盡量不動已排好的　4. 同崗位各號輪流（見 turnNo）　5. 加班時數最平均（含近 90 天）
-     夜班只排整班；沒有休假者能補時，改由當天早班的人 02 調 01（見 move）
+     夜班只排整班；沒有休假者能補時，改由當天早班的人 02 調 01 再加 4 小時；早班也調不出人，才用中班 03 調 01
      today 之前的、手動指定其他崗位的，都不會動 */
   const CALL = 6, EXT = 4;
   /* 輪流：每一股各自輪。第一次用和請假者同號，之後換下一號；隔 3 天以上沒輪到就重新從同號開始。
@@ -250,7 +261,7 @@
     for (const e of events) if (e.off === off) {
       const d = toDay(e.date);
       if (d >= day || day - d > 2 || d <= at) continue;
-      const c = coversOf(e).find(x => x.part !== 'move' && parse(x.who).team === team && parse(x.who).post === post);
+      const c = coversOf(e).find(x => x.part !== 'swap' && !x.own && parse(x.who).team === team && parse(x.who).post === post);
       if (c) { last = parse(c.who).no; at = d; }
     }
     return last === null ? no : nos[(nos.indexOf(last) + 1) % nos.length];
@@ -264,7 +275,7 @@
 
     // 前後 2 天內、同崗位的既有安排一起重排
     const newDays = added.map(e => toDay(e.date));
-    const redo = events.filter(e => isMate(e.off) && (!today || e.date >= today) && coversOf(e).every(c => isMate(c.who))
+    const redo = events.filter(e => !e.manual && isMate(e.off) && (!today || e.date >= today) && coversOf(e).every(c => isMate(c.who))
       && newDays.some(d => Math.abs(d - toDay(e.date)) <= 2));
     const fixed = events.filter(e => !redo.includes(e));
     // 檢查時只需要跟這組人有關的資料
@@ -293,7 +304,7 @@
         const push = (ev, miss, cost, wait) => {
           const h = { ...st.h }, e = { date: slot.date, off: slot.off, ...(slot.old.vacant && { vacant: true }), ...ev };
           let other = st.other;
-          for (const c of coversOf(e)) { h[c.who] += c.hours; if (parse(c.who).no !== (c.part === 'move' ? no : turn[parse(c.who).team])) other++; }
+          for (const c of coversOf(e)) { h[c.who] += c.hours; if (!c.own && parse(c.who).no !== (c.part === 'swap' ? no : turn[parse(c.who).team])) other++; }
           next.push({ picks: st.picks.concat(e), miss: st.miss + miss, cost: st.cost + cost, other, h, wait: wait || st.wait,
             moved: st.moved + (redo.includes(slot.old) && !eq(e, slot.old) ? 1 : 0) });
         };
@@ -305,11 +316,23 @@
           whole = true; push({ cover: w }, 0, left.length < st.wait.length ? 0 : again ? 2 * EXT + 1 : CALL, left);    // 先答應的人，代價已經算過
         }
         if (shift === '晚') {
-          if (!whole) for (const m of near) if (onDuty(ctx, m, d, '早') && test(m, 'move') === true) {
-            const c2 = base.concat(st.picks, blank.slice(1), { date: slot.date, off: slot.off, move: m });
-            let got = false;
-            for (const b of near) if (onDuty(c2, b, d, '中') && test(b, 'late', c2) === true) { got = true; push({ move: m, back: b }, 0, 2 * EXT); }
-            if (!got) push({ move: m }, 4, EXT);
+          // 代價：早班的人調過來最低；早班補得滿就不考慮中班
+          let done = whole;
+          for (const v of ['早', '中']) {
+            if (done) break;
+            for (const m of near) if (onDuty(ctx, m, d, v) && test(m, 'swap') === true) {
+              const mk = ev => base.concat(st.picks, blank.slice(1), { date: slot.date, off: slot.off, move: m, ...ev });
+              const can = (w, part, c) => { const q = check(c, w, d, v, part, options); return !q.hard && !q.issues.length; };
+              const own = v === '早', c0 = mk({});
+              if (own && !can(m, 'front', c0)) continue;
+              const c2 = own ? mk({ front: m }) : c0, [bd, bs] = nextShift(d, v);
+              const F = own ? [m] : [null, ...near.filter(w => onDuty(c2, w, d, '早') && can(w, 'front', c2))];
+              const B = [null, ...near.filter(w => onDuty(c2, w, bd, bs) && can(w, 'back', c2))];
+              for (const f of F) for (const b of B) {
+                if (f && b) done = true;
+                push({ move: m, front: f || '', ...(b && { back: b }) }, (f ? 0 : 4) + (b ? 0 : 4), (f ? EXT : 0) + (b ? EXT : 0) + (own ? 0 : 1));
+              }
+            }
           }
           push({}, 8, 0);
           continue;
@@ -340,10 +363,10 @@
     return { events: fixed.concat(picks), added: picks.filter(p => added.some(a => a.date === p.date && a.off === p.off)), changed };
   }
 
-  /* 今天以後的請假／缺員照目前規則全部重排。手動指定其他崗位的不動。
+  /* 今天以後的請假／缺員照目前規則全部重排。手動排的不動。
      連續的請假當成一段來排，輪流的順序才會對 */
   function replanAll(events, options, today) {
-    const redo = events.filter(e => e.date >= today && coversOf(e).every(c => parse(c.who).post === parse(e.off).post));
+    const redo = events.filter(e => !e.manual && e.date >= today && coversOf(e).every(c => parse(c.who).post === parse(e.off).post));
     let out = events.filter(e => !redo.includes(e));
     const runs = [];
     for (const e of redo.slice().sort((a, b) => a.off === b.off ? (a.date < b.date ? -1 : 1) : CODES.indexOf(a.off) - CODES.indexOf(b.off))) {
@@ -363,7 +386,7 @@
   const NO = { '晚': '01', '早': '02', '中': '03' };
   const shiftName = s => `${NO[s]}${s === '晚' ? '夜' : s}班`;
   const hm = m => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + String(m % 60).padStart(2, '0'); };
-  const rawSeg = (e, c) => seg(toDay(e.date), shiftOfEvent(e), c.part, { handover: false });
+  const rawSeg = (e, c) => seg(toDay(e.date), c.s, c.part, { handover: false });
 
   // 同一人與這筆相連的另一筆代班（組成 12 小時）；沒有就是 undefined
   function partner(events, e, c) {
@@ -380,13 +403,15 @@
     return `${withDate && g.s < d * 1440 ? `${+y.slice(5, 7)}/${+y.slice(8)} ` : ''}${hm(g.s)}~${hm(g.e)}`;
   }
   function coverLabel(events, e, c) {
-    if (c.part === 'move') return '02調01+0700~1100';
-    if (c.part !== 'full') return timeText(e, c, true);
-    const s = shiftOfEvent(e), p = partner(events, e, c);
-    return p && p.c.part !== 'full' && p.c.part !== 'move' ? `${NO[s]}+${timeText(p.e, p.c, false)}` : shiftName(s);
+    if (c.part === 'swap') {    // 02調01、03調01，自己再多上的 4 小時接在後面
+      const own = coversOf(e).filter(x => x.own);
+      return `${NO[vacated(e)]}調${NO[c.s]}` + own.map(x => '+' + (x.part === 'full' ? shiftName(x.s) : timeText(e, x, false))).join('');
+    }
+    if (c.part === 'front' || c.part === 'back') return timeText(e, c, true);
+    const p = partner(events, e, c);
+    return p && (p.c.part === 'front' || p.c.part === 'back') ? `${NO[c.s]}+${timeText(p.e, p.c, false)}` : shiftName(c.s);
   }
 
-  const KEY = { full: 'cover', front: 'front', back: 'back', move: 'move', late: 'back' };
   // 已排好的一筆是否違規（手動調整後給提示用）
   function auditEvent(events, e, options) {
     const out = [];
@@ -394,16 +419,17 @@
       const ctx = events.map(x => {
         if (x !== e) return x;
         const y = { ...x };
-        delete y[KEY[c.part]];
-        if (c.part === 'move') delete y.back;    // 沒有調班就沒有空出來的早班
+        if (c.part === 'swap') { delete y.move; delete y.front; delete y.back; }    // 沒有調班就沒有空出來的班
+        else if (c.part !== 'full') delete y[c.part];
+        else { delete y.cover; delete y.front; delete y.back; }
         return y;
       });
-      const r = check(ctx, c.who, toDay(e.date), shiftOfEvent(e), c.part, options);
+      const r = check(ctx, c.who, toDay(e.date), c.s, c.part, options);
       r.issues.forEach(m => out.push(`${label(c.who)}：${m}`));
     }
     return out;
   }
 
   return { PATTERN, TEAMS, TIMES, POSTS, CODES, postName, label, findCode, HOLIDAYS, DEFAULTS, parse, toDay, toStr, ymd, shiftOf, detail, teamOn, same,
-    lunar, normalize, shiftOfEvent, isFilled, coversOf, hours, prevShift, nextShift, check, autoFill, replanAll, auditEvent, partner, shiftName, coverLabel, KEY };
+    lunar, normalize, shiftOfEvent, isFilled, coversOf, hours, prevShift, nextShift, check, autoFill, replanAll, auditEvent, partner, shiftName, coverLabel, vacated, canSwap };
 });
