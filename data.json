@@ -1,9 +1,12 @@
 {
-  "updated": "2026-12-30 12:37",
+  "updated": "2026-12-30 13:05",
   "events": [
     {"date":"2027-01-07","off":"OGB1","cover":"OGD1"},
     {"date":"2027-01-08","off":"OGB1","cover":"OGD3"},
+    {"date":"2027-01-09","off":"FLUXD3","front":"FLUXB3","back":"FLUXC3"},
     {"date":"2027-01-09","off":"OGB1","front":"OGC1","back":"OGD1"},
+    {"date":"2027-01-10","off":"FLUXD3","cover":"FLUXB1"},
+    {"date":"2027-01-11","off":"FLUXD3","front":"FLUXA3","back":"FLUXB3"},
     {"date":"2027-01-14","off":"OGC1","front":"OGA1","back":"OGB1"},
     {"date":"2027-01-15","off":"OGC1","cover":"OGA1"},
     {"date":"2027-01-16","off":"OGC1","front":"OGD1","back":"OGA1"},
