@@ -1,5 +1,5 @@
 // 有網路就抓最新版，沒網路才用上次的快取
-const CACHE = 'shift-v21';
+const CACHE = 'shift-v22';
 const FILES = ['./', 'index.html', 'core.js', 'solarlunar.min.js', 'data.json', 'names.js', 'names.json', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(

@@ -6,7 +6,7 @@
   'use strict';
 
   // 三個地方要一起改：這裡、index.html／admin.html 的 APP_VERSION、sw.js 的 CACHE
-  const VERSION = 21;
+  const VERSION = 22;
 
   // ---------- 班表 ----------
   const PATTERN = ['休','早','早','早','早','早','休','休','晚','晚','晚','晚','晚','休','休','中','中','中','中','中'];

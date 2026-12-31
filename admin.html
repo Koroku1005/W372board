@@ -56,6 +56,38 @@
   summary { font-weight:700; }
   details > div { margin-top:10px; }
   @media (max-width:420px) { .ev .pick.split { grid-template-columns:1fr; } .ev .pick.split select:first-child { grid-row:auto; } }
+  /* 公布單：畫面上預覽，列印時只印這張 */
+  .ev .top .acts { display:flex; gap:6px; flex:none; }
+  #poster { position:fixed; inset:0; z-index:10; background:#d9d2c5; overflow:auto; padding:10px; }
+  #posterBar { max-width:210mm; margin:0 auto 10px; background:var(--card); border-radius:12px; padding:12px; }
+  #posterBar .btns { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #posterMsg { margin-top:6px; }
+  .paperbox { max-width:210mm; margin:0 auto 10px; overflow:hidden; }
+  .paper { width:210mm; min-height:290mm; background:#fff; color:#000; padding:15mm; transform-origin:0 0; font-family:"DFKai-SB","BiauKai","標楷體","Kaiti TC","TW-Kai",serif; line-height:1.35; }
+  .paper h2 { font-size:28pt; font-weight:400; text-align:center; letter-spacing:1.2em; margin:0 0 4mm; padding-left:1.2em; }
+  .paper .lead { font-size:24pt; margin-bottom:8mm; }
+  .paper table { table-layout:fixed; font-size:24pt; width:auto; }
+  .paper th, .paper td { border:1px solid #000; text-align:center !important; vertical-align:middle; padding:1mm; font-weight:400; overflow-wrap:anywhere; }
+  .paper .name { width:38mm; }
+  .paper .day { width:var(--w); }
+  .paper thead tr:first-child th { height:24mm; font-family:"Times New Roman",serif; }
+  .paper thead tr:last-child th { height:15mm; }
+  .paper tbody td { height:21mm; }
+  .paper td.time { font-size:var(--fs); line-height:1.15; white-space:pre; }
+  .paper .corner { position:relative; padding:0 !important; font-family:inherit !important; }
+  .paper .corner svg { position:absolute; inset:0; width:100%; height:100%; }
+  .paper .corner span { position:absolute; font-size:13pt; }
+  .paper .notes { font-size:20pt; margin-top:4mm; white-space:pre-line; }
+  .paper [contenteditable]:focus { outline:2px solid #c2410c; }
+  @page { size:A4 portrait; margin:0; }
+  @media print {
+    body { background:#fff; padding:0; }
+    .wrap, #posterBar { display:none !important; }
+    #poster { position:static; padding:0; background:#fff; overflow:visible; }
+    .paperbox { max-width:none; margin:0; height:auto !important; overflow:visible; break-after:page; }
+    .paperbox:last-child { break-after:auto; }
+    .paper { transform:none !important; }
+  }
 </style>
 </head>
 <body>
@@ -147,9 +179,21 @@
   </section>
 </div>
 
+<div id="poster" hidden>
+  <div id="posterBar">
+    <div class="row">
+      <label>第一天<input type="date" id="pFrom" /></label>
+      <label>最後一天<input type="date" id="pTo" /></label>
+    </div>
+    <div class="btns"><button class="main" id="pPrint">列印／存成 PDF</button><button id="pClose">關閉</button></div>
+    <div id="posterMsg" class="muted" role="status"></div>
+  </div>
+  <div id="papers"></div>
+</div>
+
 <script>
   // 更新網站時，手機可能拿到新舊混在一起的檔案；版本對不上就重新載入一次
-  const APP_VERSION = 21;
+  const APP_VERSION = 22;
   if (Core.VERSION !== APP_VERSION) {
     let done = true;
     try { done = sessionStorage.getItem('reloaded') === String(Date.now() / 6e4 | 0); sessionStorage.setItem('reloaded', String(Date.now() / 6e4 | 0)); } catch (e) {}
@@ -237,7 +281,7 @@ function render() {
     const w = Core.auditEvent(events, e, opt);
     if (!Core.isFilled(e)) w.unshift('還沒補滿');
     return `<div class="ev" data-i="${i}">
-      <div class="top"><span>${md(e.date)} ${Core.shiftName(Core.shiftOfEvent(e))}　${who(e.off)} ${e.vacant ? '缺員' : '請假'}${e.manual ? ' <small class="muted">手動</small>' : ''}</span><button data-act="del">刪除</button></div>
+      <div class="top"><span>${md(e.date)} ${Core.shiftName(Core.shiftOfEvent(e))}　${who(e.off)} ${e.vacant ? '缺員' : '請假'}${e.manual ? ' <small class="muted">手動</small>' : ''}</span><span class="acts"><button data-act="poster">公布單</button><button data-act="del">刪除</button></span></div>
       <div class="pick${mode === 'full' ? '' : ' split'}">
         <select data-act="mode" aria-label="補班方式">${[['full', '整班'], ['split', '前4後4'], ['move', '調班']].map(([k, t]) => `<option value="${k}"${k === mode ? ' selected' : ''}>${t}</option>`).join('')}</select>
         ${picks.map(([k, t]) => `<select data-act="${k}" aria-label="${t}">${candidates(i, k, t)}</select>`).join('')}
@@ -324,6 +368,7 @@ $('list').addEventListener('change', ev => {
   render();
 });
 $('list').addEventListener('click', ev => {
+  if (ev.target.dataset.act === 'poster') return openPoster(events[+ev.target.closest('.ev').dataset.i]);
   if (ev.target.dataset.act === 'redo') {
     const i = +ev.target.closest('.ev').dataset.i, e = events[i];
     const res = Core.autoFill(events.filter((x, j) => j !== i), e.off, e.date, e.date, opt, today(), e.vacant);
@@ -411,6 +456,74 @@ $('copyNames').onclick = async ev => {
   await copy(JSON.stringify(f, null, 2) + '\n', btn, $('nameOut'));
   $('nameMsg').textContent = `已加密 ${n} 個人名。請先把密碼記下來，忘記就解不開。${pw.length < 12 ? '這組密碼偏短，擋不住有心人破解，建議人名只寫姓或遮字。' : ''}`;
 };
+
+// ---------- 公布單 ----------
+const NOTES = '1.不克出勤者請先自行調整\n2.工作七天中須有一天休息\n3.超時最多46小時，超過者另覓他人加班(含固定超時)';
+let posterOff = '';
+const nameOf = c => names[c] || Core.label(c);
+const short = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+function openPoster(e) {
+  // 預設帶入這個人連續請假的那幾天
+  const has = d => events.some(x => x.off === e.off && !!x.vacant === !!e.vacant && x.date === Core.toStr(d));
+  let a = Core.toDay(e.date), b = a;
+  while (has(a - 1)) a--;
+  while (has(b + 1)) b++;
+  posterOff = e.off;
+  $('pFrom').value = Core.toStr(a); $('pTo').value = Core.toStr(b);
+  $('poster').hidden = false; $('poster').scrollTop = 0;
+  drawPoster();
+}
+function drawPoster() {
+  const from = $('pFrom').value, to = $('pTo').value;
+  const list = Core.normalize({ events }).events.filter(e => e.off === posterOff && e.date >= from && e.date <= to);
+  if (!list.length) { $('papers').innerHTML = ''; $('posterMsg').textContent = '這段期間沒有登記。'; return; }
+  const PER = 6, pages = [];    // 一張最多放 6 天，超過就分張
+  for (let i = 0; i < list.length; i += PER) pages.push(list.slice(i, i + PER));
+  const bad = list.filter(e => !Core.isFilled(e));
+  const noName = [...new Set(list.flatMap(e => [e.off, ...Core.coversOf(e).map(c => c.who)]))].filter(c => !names[c]);
+  $('posterMsg').textContent = '紙上的字都可以直接點來改。' + (bad.length ? ` 注意：${bad.map(e => short(e.date)).join('、')} 還沒補滿。` : '')
+    + (noName.length ? ` 沒填人名的先印代號：${noName.map(Core.label).join('、')}。` : '') + (pages.length > 1 ? ` 共 ${pages.length} 張。` : '');
+  $('papers').innerHTML = pages.map(days => {
+    const who = [], cell = {};
+    for (const e of days) {
+      const put = (w, t) => { if (!who.includes(w)) who.push(w); (cell[w + e.date] = cell[w + e.date] || []).push(t); };
+      for (const c of Core.coversOf(e)) if (!c.own) put(c.who, Core.coverLabel(events, e, c).replace(/[夜早中]班/g, ''));
+      if (!Core.isFilled(e)) put('', !e.front && !e.back ? '未補' : e.front ? '後4未補' : '前4未補');
+    }
+    who.sort((x, y) => (x === '') - (y === ''));
+    const a = days[0].date, b = days[days.length - 1].date, range = a === b ? short(a) : `${short(a)}~${short(b)}`;
+    const w = Math.min(42, Math.floor(141 / days.length)), tight = days.length > 4, fs = days.length <= 3 ? 18 : days.length === 4 ? 16 : 15;    // 欄位窄時，時間在 ~ 後換行，字才不用縮太小
+    const long = t => (tight ? t.replace(/~/g, '~\n') : t).replace(/\+/g, '+\n').replace(/ /g, '\n');
+    return `<div class="paperbox"><div class="paper" style="--w:${w}mm;--fs:${fs}pt">
+      <h2 contenteditable="true">公佈</h2>
+      <div class="lead" contenteditable="true">${esc(nameOf(posterOff))}於${range}${days[0].vacant ? '缺員' : '請假'},代班人員如下:</div>
+      <table><thead>
+        <tr><th class="name corner"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><line x1="0" y1="0" x2="100" y2="100" stroke="#000" stroke-width="1" vector-effect="non-scaling-stroke" /></svg><span style="right:4mm;top:3mm">日期</span><span style="left:4mm;bottom:3mm">星期</span></th>${days.map(e => `<th class="day">${short(e.date)}</th>`).join('')}</tr>
+        <tr><th>代班人</th>${days.map(e => `<th>${WEEK[new Date(e.date + 'T00:00:00').getDay()]}</th>`).join('')}</tr>
+      </thead><tbody>${who.map(p => `<tr><td contenteditable="true">${p ? esc(nameOf(p)) : ''}</td>${days.map(e => {
+        const t = (cell[p + e.date] || []).join('\n');
+        return `<td contenteditable="true"${t.length > 2 ? ' class="time"' : ''}>${long(t)}</td>`;
+      }).join('')}</tr>`).join('')}</tbody></table>
+      <div class="notes" contenteditable="true">${esc(store.get('notes') || NOTES)}</div>
+    </div></div>`;
+  }).join('');
+  fitPoster();
+}
+// 手機螢幕比 A4 窄，預覽時縮小；列印時還原
+function fitPoster() {
+  for (const box of document.querySelectorAll('.paperbox')) {
+    const p = box.firstElementChild, k = Math.min(1, box.clientWidth / p.offsetWidth);
+    p.style.transform = k < 1 ? `scale(${k})` : ''; box.style.height = `${p.offsetHeight * k}px`;
+  }
+}
+addEventListener('resize', () => { if (!$('poster').hidden) fitPoster(); });
+$('pFrom').onchange = $('pTo').onchange = drawPoster;
+$('pClose').onclick = () => { $('poster').hidden = true; };
+$('pPrint').onclick = () => window.print();
+$('papers').addEventListener('input', ev => {    // 下方注意事項改過就記住
+  if (ev.target.classList.contains('notes')) store.set('notes', ev.target.innerText.trim());
+  fitPoster();
+});
 
 (async function init() {
   month = today().slice(0, 7);
