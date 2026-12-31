@@ -5,6 +5,9 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  // 三個地方要一起改：這裡、index.html／admin.html 的 APP_VERSION、sw.js 的 CACHE
+  const VERSION = 21;
+
   // ---------- 班表 ----------
   const PATTERN = ['休','早','早','早','早','早','休','休','晚','晚','晚','晚','晚','休','休','中','中','中','中','中'];
   const TEAMS = ['A','B','C','D'];
@@ -437,6 +440,6 @@
     return out;
   }
 
-  return { PATTERN, TEAMS, TIMES, POSTS, CODES, postName, label, findCode, HOLIDAYS, DEFAULTS, parse, toDay, toStr, ymd, shiftOf, detail, teamOn, same,
+  return { VERSION, PATTERN, TEAMS, TIMES, POSTS, CODES, postName, label, findCode, HOLIDAYS, DEFAULTS, parse, toDay, toStr, ymd, shiftOf, detail, teamOn, same,
     lunar, normalize, shiftOfEvent, isFilled, coversOf, hours, prevShift, nextShift, check, autoFill, replanAll, auditEvent, partner, shiftName, coverLabel, vacated, canSwap, canChain };
 });

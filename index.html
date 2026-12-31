@@ -374,6 +374,13 @@
   </div>
 
   <script>
+  // 更新網站時，手機可能拿到新舊混在一起的檔案；版本對不上就重新載入一次
+  const APP_VERSION = 21;
+  if (Core.VERSION !== APP_VERSION) {
+    let done = true;
+    try { done = sessionStorage.getItem('reloaded') === String(Date.now() / 6e4 | 0); sessionStorage.setItem('reloaded', String(Date.now() / 6e4 | 0)); } catch (e) {}
+    if (!done) location.reload();
+  }
     const { TIMES, HOLIDAYS } = Core;
     const WEEK = ['日','一','二','三','四','五','六'];
     const YEAR_MIN = 2020, YEAR_MAX = 2040;
@@ -468,7 +475,7 @@
     const MAX_BARS = 6;
     function weekBars(startDay) {
       const end = startDay + 6, runs = [];
-      const list = board.events.filter(e => myTeam === 'ALL' || Core.parse(e.off).team === myTeam);
+      const list = board.events.filter(e => myTeam === 'ALL' || Core.parse(e.off).team === myTeam || samePost(e));
       const map = new Map(list.map(e => [e.off + e.date, e]));
       const at = (off, d) => map.get(off + Core.toStr(d));
       for (const e of list) {
@@ -511,11 +518,13 @@
         return `<div class="bars" style="height:${shown * 19 + (over ? 14 : 0)}px">${bars}${more ? `<div class="more" style="top:${shown * 19}px">＋${more}</div>` : ''}</div>`;
       });
     }
+    // 選了「我的職位」時，其他股同崗位的人請假也要看得到
+    const samePost = e => !!me && Core.parse(e.off).post === Core.parse(me).post;
     function renderBoard() {
       renderMine();
       const mon = Core.ymd(viewY, viewM, 1).slice(0, 7);
-      const list = board.events.filter(e => e.date.startsWith(mon) && touches(e, myTeam));
-      document.getElementById('boardTitle').textContent = `${viewM}月 請假、缺員與加班${myTeam === 'ALL' ? '' : `（${myTeam}股）`}`;
+      const list = board.events.filter(e => e.date.startsWith(mon) && (touches(e, myTeam) || samePost(e)));
+      document.getElementById('boardTitle').textContent = `${viewM}月 請假、缺員與加班${myTeam === 'ALL' ? '' : `（${myTeam}股${me ? `＋${Core.postName(Core.parse(me).post)}` : ''}）`}`;
       document.getElementById('boardUpd').textContent = board.updated ? `更新：${board.updated}` : '';
       document.getElementById('boardList').innerHTML = list.length ? list.map(e => eventHtml(e, true)).join('')
         : `<div class="empty">${{ loading: '讀取中…', error: '讀不到公佈資料，請連線後重新整理。', ok: '這個月沒有公佈的異動。' }[boardState]}</div>`;
@@ -740,9 +749,15 @@
         showLock(); render();
       };
       document.getElementById('lock').onclick = () => { names = {}; store.del('pw'); showLock(); render(); };
+      let swReg = null;
       // 從背景切回來時重抓公佈資料；跨日的話順便更新「今天」
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) loadBoard(); });
-      if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadBoard(); if (swReg) swReg.update().catch(() => {}); } });
+      if ('serviceWorker' in navigator) {
+        // 頁面一直開著時，網站有新版就自動換上（第一次安裝不用重載）
+        let had = !!navigator.serviceWorker.controller;
+        navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) location.reload(); had = true; });
+        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(x => { swReg = x; }).catch(console.error);
+      }
     })();
   </script>
 </body>

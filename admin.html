@@ -148,6 +148,13 @@
 </div>
 
 <script>
+  // 更新網站時，手機可能拿到新舊混在一起的檔案；版本對不上就重新載入一次
+  const APP_VERSION = 21;
+  if (Core.VERSION !== APP_VERSION) {
+    let done = true;
+    try { done = sessionStorage.getItem('reloaded') === String(Date.now() / 6e4 | 0); sessionStorage.setItem('reloaded', String(Date.now() / 6e4 | 0)); } catch (e) {}
+    if (!done) location.reload();
+  }
 const $ = id => document.getElementById(id);
 const WEEK = '日一二三四五六';
 const store = {
