@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-30 17:15",
+  "updated": "2026-12-31 09:01",
   "events": [
     {"date":"2027-01-07","off":"OGA1","front":"OGD3","back":"FLUXC3"},
     {"date":"2027-01-07","off":"OGB1","cover":"OGD3"},
@@ -57,10 +57,13 @@
     {"date":"2027-02-22","off":"KRD1","vacant":true,"front":"KRC1","back":"KRB2"},
     {"date":"2027-02-23","off":"OGC1","front":"OGA1","back":"OGB1"},
     {"date":"2027-02-23","off":"KRA1","vacant":true,"front":"KRB1","back":"KRC2"},
+    {"date":"2027-02-24","off":"FLUXD1","cover":"FLUXA1"},
     {"date":"2027-02-24","off":"OGC1","cover":"OGA3"},
     {"date":"2027-02-24","off":"KRD1","vacant":true,"cover":"KRA2"},
+    {"date":"2027-02-25","off":"FLUXD1","cover":"FLUXA3"},
     {"date":"2027-02-25","off":"OGC1","front":"OGD1","back":"OGA1"},
     {"date":"2027-02-25","off":"KRD1","vacant":true,"cover":"KRA3"},
+    {"date":"2027-02-26","off":"FLUXD1","cover":"FLUXB1"},
     {"date":"2027-02-26","off":"KRA1","vacant":true,"cover":"KRB1"},
     {"date":"2027-02-26","off":"KRD1","vacant":true,"front":"KRB1","back":"KRC1"},
     {"date":"2027-02-27","off":"KRA1","vacant":true,"cover":"KRB2"},
